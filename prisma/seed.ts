@@ -38,11 +38,11 @@ async function main() {
   const customerHash = await bcrypt.hash("Customer@12345", 10);
 
   const adminUser = await prisma.user.upsert({
-    where: { email: "admin@bujjicellulars.in" },
+    where: { email: "tejamanojkumaramara@gmail.com" },
     update: {},
     create: {
-      email: "admin@bujjicellulars.in",
-      name: "Bujji Store Admin",
+      email: "tejamanojkumaramara@gmail.com",
+      name: "Teja Manoj (Owner)",
       phone: "+91 98765 43210",
       passwordHash: adminHash,
       roleId: adminRole.id,

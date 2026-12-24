@@ -563,8 +563,8 @@ export function createInitialLocalStore(): LocalStoreDatabase {
   const users: LocalUserRecord[] = [
     {
       id: "user-admin-1",
-      email: "admin@bujjicellulars.in",
-      name: "Bujji Store Admin",
+      email: "tejamanojkumaramara@gmail.com",
+      name: "Teja Manoj (Owner)",
       phone: "+91 98765 43210",
       role: "ADMIN",
       isActive: true,

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("admin@bujjicellulars.in");
+  const [email, setEmail] = useState("tejamanojkumaramara@gmail.com");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
