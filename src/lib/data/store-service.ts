@@ -1223,6 +1223,41 @@ export async function verifyOrderPaymentAdmin(
         );
       }
 
+      // Reject expired pending reservations even before cleanup cron/sweep runs
+      if (
+        action === "VERIFY" &&
+        order.status === OrderStatus.PENDING_PAYMENT &&
+        !order.stockDeducted &&
+        Date.now() - order.createdAt.getTime() > 30 * 60_000
+      ) {
+        const transitioned = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: OrderStatus.PENDING_PAYMENT,
+            stockDeducted: false,
+          },
+          data: {
+            status: OrderStatus.CANCELLED,
+            cancellationReason:
+              "Reservation expired after 30 minutes prior to payment verification",
+          },
+        });
+        if (transitioned.count > 0) {
+          for (const item of order.items) {
+            if (!item.productId) continue;
+            await tx.$executeRaw`
+              UPDATE "Inventory"
+              SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
+                  "updatedAt" = NOW()
+              WHERE "productId" = ${item.productId}
+            `;
+          }
+        }
+        throw new Error(
+          "Reservation expired after 30 minutes. Stock has been released and this order cannot be confirmed."
+        );
+      }
+
       if (action === "REJECT") {
         for (const item of order.items) {
           if (!item.productId) continue;
@@ -1337,6 +1372,20 @@ export async function verifyOrderPaymentAdmin(
     if (order.status === "CANCELLED") {
       throw new Error(
         "This order has expired or been cancelled and its stock reservation was released. It cannot be confirmed."
+      );
+    }
+    if (
+      action === "VERIFY" &&
+      order.status === "PENDING_PAYMENT" &&
+      !order.stockDeducted &&
+      Date.now() - new Date(order.createdAt).getTime() > 30 * 60_000
+    ) {
+      order.status = "CANCELLED";
+      order.cancellationReason =
+        "Reservation expired after 30 minutes prior to payment verification";
+      order.updatedAt = new Date().toISOString();
+      throw new Error(
+        "Reservation expired after 30 minutes. Stock has been released and this order cannot be confirmed."
       );
     }
     const now = new Date().toISOString();
