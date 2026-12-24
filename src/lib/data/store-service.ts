@@ -1317,6 +1317,17 @@ export async function updateOrderStatusAdmin(
       if (!order) throw new Error("Order not found.");
 
       let stockRestored = order.stockRestored;
+      if (status === "CANCELLED" && !order.stockDeducted && order.status !== "CANCELLED") {
+        for (const item of order.items) {
+          if (!item.productId) continue;
+          await tx.$executeRaw`
+            UPDATE "Inventory"
+            SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
+                "updatedAt" = NOW()
+            WHERE "productId" = ${item.productId}
+          `;
+        }
+      }
       if (status === "CANCELLED" && order.stockDeducted && !order.stockRestored) {
         for (const item of order.items) {
           if (!item.productId) continue;
