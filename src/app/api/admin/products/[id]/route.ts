@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
 import { mutateLocalStore } from "@/lib/data/local-store";
+import { invalidateCatalogCache } from "@/lib/data/store-service";
 import { handleApiError } from "@/lib/api-helpers";
 
 export async function PATCH(
@@ -54,6 +55,7 @@ export async function PATCH(
           details: body,
         },
       });
+      invalidateCatalogCache();
       return NextResponse.json({ product: updated });
     }
 

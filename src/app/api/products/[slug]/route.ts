@@ -15,7 +15,14 @@ export async function GET(
     const relatedAll = await listProducts({ category: product.categorySlug });
     const related = relatedAll.filter((p) => p.id !== product.id).slice(0, 4);
 
-    return NextResponse.json({ product, related });
+    return NextResponse.json(
+      { product, related },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+        },
+      }
+    );
   } catch (error) {
     return handleApiError(error);
   }

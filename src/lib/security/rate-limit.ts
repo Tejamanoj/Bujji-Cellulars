@@ -5,6 +5,7 @@ interface RateEntry {
 
 const globalForRateLimit = globalThis as unknown as {
   rateLimits?: Map<string, RateEntry>;
+  lastRateCleanup?: number;
 };
 
 const rateMap = globalForRateLimit.rateLimits ?? new Map<string, RateEntry>();
@@ -24,6 +25,18 @@ export function checkRateLimit(
   windowMs = 60_000
 ): RateLimitResult {
   const now = Date.now();
+
+  // Periodic sweep of expired keys to bound memory under high load
+  if (
+    !globalForRateLimit.lastRateCleanup ||
+    now - globalForRateLimit.lastRateCleanup > 60_000
+  ) {
+    for (const [k, entry] of rateMap.entries()) {
+      if (entry.resetAt <= now) rateMap.delete(k);
+    }
+    globalForRateLimit.lastRateCleanup = now;
+  }
+
   const existing = rateMap.get(key);
 
   if (!existing || existing.resetAt <= now) {

@@ -15,7 +15,7 @@ export async function GET(req: Request) {
     const page = Math.max(1, Number(searchParams.get("page") || "1"));
     const limit = Math.min(48, Math.max(1, Number(searchParams.get("limit") || "12")));
 
-    const [allProducts, categories] = await Promise.all([
+    const [filteredProducts, allActiveProducts, categories] = await Promise.all([
       listProducts({
         search,
         category,
@@ -25,27 +25,34 @@ export async function GET(req: Request) {
         inStockOnly,
         sort,
       }),
+      listProducts(), // Served from 30s in-memory cache
       getCategories(),
     ]);
 
-    const allBrandsList = await listProducts();
     const brands = Array.from(
-      new Set(allBrandsList.map((p) => p.brand))
+      new Set(allActiveProducts.map((p) => p.brand))
     ).sort();
 
-    const total = allProducts.length;
+    const total = filteredProducts.length;
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const offset = (page - 1) * limit;
-    const items = allProducts.slice(offset, offset + limit);
+    const items = filteredProducts.slice(offset, offset + limit);
 
-    return NextResponse.json({
-      items,
-      total,
-      page,
-      totalPages,
-      categories,
-      brands,
-    });
+    return NextResponse.json(
+      {
+        items,
+        total,
+        page,
+        totalPages,
+        categories,
+        brands,
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+        },
+      }
+    );
   } catch (error) {
     return handleApiError(error);
   }

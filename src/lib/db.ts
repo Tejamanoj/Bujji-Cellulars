@@ -9,7 +9,7 @@ const globalForPrisma = globalThis as unknown as {
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
-    log: process.env.NODE_ENV === "development" ? ["error"] : ["error"],
+    log: ["error"],
   });
 
 if (process.env.NODE_ENV !== "production") {
@@ -18,18 +18,19 @@ if (process.env.NODE_ENV !== "production") {
 
 /**
  * Checks whether PostgreSQL is configured and reachable.
- * Caches negative connectivity for 15 seconds to avoid blocking requests on TCP timeouts
- * when running local previews without a live PostgreSQL container.
+ * Caches connectivity for 60 seconds to avoid unnecessary SELECT 1 roundtrips
+ * under high concurrent load.
  */
 export async function isDatabaseAvailable(): Promise<boolean> {
   if (!process.env.DATABASE_URL) {
     return false;
   }
 
-  const now = Date.now();
+  const now = performance.now();
+  const ttl = globalForPrisma.dbReachable ? 60_000 : 15_000;
   if (
     globalForPrisma.dbCheckedAt &&
-    now - globalForPrisma.dbCheckedAt < 15_000 &&
+    now - globalForPrisma.dbCheckedAt < ttl &&
     typeof globalForPrisma.dbReachable === "boolean"
   ) {
     return globalForPrisma.dbReachable;

@@ -33,6 +33,17 @@ const CUSTOM_COVER_PRICES: Record<string, number> = {
   "Armor Rugged": 699,
 };
 
+const CATALOG_TTL_MS = 30_000;
+let cachedProducts: { data: ProductRecord[]; ts: number } | null = null;
+let cachedCategories: { data: CategoryRecord[]; ts: number } | null = null;
+let cachedSettings: { data: StoreSettingsRecord; ts: number } | null = null;
+
+export function invalidateCatalogCache() {
+  cachedProducts = null;
+  cachedCategories = null;
+  cachedSettings = null;
+}
+
 function slugify(value: string): string {
   return value
     .toLowerCase()
@@ -141,10 +152,16 @@ function mapPrismaProduct(p: {
 }
 
 export async function getStoreSettings(): Promise<StoreSettingsRecord> {
+  const now = performance.now();
+  if (cachedSettings && now - cachedSettings.ts < 60_000) {
+    return cachedSettings.data;
+  }
+
+  let data: StoreSettingsRecord | null = null;
   if (await isDatabaseAvailable()) {
     const s = await prisma.storeSettings.findUnique({ where: { id: "default" } });
     if (s) {
-      return {
+      data = {
         storeName: s.storeName,
         upiId: s.upiId,
         upiDisplayName: s.upiDisplayName,
@@ -156,17 +173,27 @@ export async function getStoreSettings(): Promise<StoreSettingsRecord> {
       };
     }
   }
-  const db = await readLocalStore();
-  return db.settings;
+  if (!data) {
+    const db = await readLocalStore();
+    data = db.settings;
+  }
+  cachedSettings = { data, ts: now };
+  return data;
 }
 
 export async function getCategories(): Promise<CategoryRecord[]> {
+  const now = performance.now();
+  if (cachedCategories && now - cachedCategories.ts < CATALOG_TTL_MS) {
+    return cachedCategories.data;
+  }
+
+  let data: CategoryRecord[];
   if (await isDatabaseAvailable()) {
     const rows = await prisma.category.findMany({
       where: { isActive: true },
       orderBy: { sortOrder: "asc" },
     });
-    return rows.map((c) => ({
+    data = rows.map((c) => ({
       id: c.id,
       name: c.name,
       slug: c.slug,
@@ -175,11 +202,14 @@ export async function getCategories(): Promise<CategoryRecord[]> {
       sortOrder: c.sortOrder,
       isActive: c.isActive,
     }));
+  } else {
+    const db = await readLocalStore();
+    data = db.categories
+      .filter((c) => c.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
   }
-  const db = await readLocalStore();
-  return db.categories
-    .filter((c) => c.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  cachedCategories = { data, ts: now };
+  return data;
 }
 
 export async function listProducts(filters?: {
@@ -193,8 +223,11 @@ export async function listProducts(filters?: {
   includeInactive?: boolean;
 }): Promise<ProductRecord[]> {
   let list: ProductRecord[];
+  const now = performance.now();
 
-  if (await isDatabaseAvailable()) {
+  if (!filters?.includeInactive && cachedProducts && now - cachedProducts.ts < CATALOG_TTL_MS) {
+    list = cachedProducts.data;
+  } else if (await isDatabaseAvailable()) {
     const rows = await prisma.product.findMany({
       where: filters?.includeInactive ? {} : { isActive: true },
       include: {
@@ -208,9 +241,15 @@ export async function listProducts(filters?: {
       orderBy: { createdAt: "desc" },
     });
     list = rows.map(mapPrismaProduct);
+    if (!filters?.includeInactive) {
+      cachedProducts = { data: list, ts: now };
+    }
   } else {
     const db = await readLocalStore();
     list = db.products.filter((p) => (filters?.includeInactive ? true : p.isActive));
+    if (!filters?.includeInactive) {
+      cachedProducts = { data: list, ts: now };
+    }
   }
 
   if (filters?.search) {
@@ -269,6 +308,10 @@ export async function listProducts(filters?: {
 }
 
 export async function getProductBySlug(slug: string): Promise<ProductRecord | null> {
+  const all = await listProducts();
+  const cachedMatch = all.find((p) => p.slug === slug);
+  if (cachedMatch) return cachedMatch;
+
   if (await isDatabaseAvailable()) {
     const row = await prisma.product.findUnique({
       where: { slug },
@@ -284,8 +327,7 @@ export async function getProductBySlug(slug: string): Promise<ProductRecord | nu
     return row ? mapPrismaProduct(row) : null;
   }
 
-  const db = await readLocalStore();
-  return db.products.find((p) => p.slug === slug && p.isActive) ?? null;
+  return null;
 }
 
 export async function getCouponByCode(code: string): Promise<CouponRecord | null> {
@@ -676,10 +718,22 @@ export async function placeOrderTransaction(
   userId?: string
 ): Promise<OrderRecord> {
   const settings = await getStoreSettings();
-  const orderNumber = `BC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const orderNumber = `BC-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
   if (await isDatabaseAvailable()) {
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
+      if (input.upiReference) {
+        const dup = await tx.payment.findFirst({
+          where: {
+            upiReference: input.upiReference,
+            status: { not: PaymentStatus.REJECTED },
+          },
+          select: { id: true },
+        });
+        if (dup) {
+          throw new Error("A payment with this UPI reference (UTR) already exists.");
+        }
+      }
       let subtotal = 0;
       const lineItems: {
         productId?: string;
@@ -720,9 +774,20 @@ export async function placeOrderTransaction(
           if (!prod || !prod.isActive) {
             throw new Error("One or more selected products are unavailable.");
           }
-          const availableStock = prod.inventory?.stockQuantity ?? 0;
+          const availableStock =
+            (prod.inventory?.stockQuantity ?? 0) - (prod.inventory?.reservedQuantity ?? 0);
           if (availableStock < item.quantity) {
-            throw new Error(`Insufficient stock for ${prod.name}. Only ${availableStock} left.`);
+            throw new Error(`Insufficient stock for ${prod.name}. Only ${Math.max(0, availableStock)} left.`);
+          }
+          const reservedRows = await tx.$executeRaw`
+            UPDATE "Inventory"
+            SET "reservedQuantity" = "reservedQuantity" + ${item.quantity},
+                "updatedAt" = NOW()
+            WHERE "productId" = ${prod.id}
+              AND ("stockQuantity" - "reservedQuantity") >= ${item.quantity}
+          `;
+          if (reservedRows === 0) {
+            throw new Error(`Insufficient stock for ${prod.name}. Another customer just reserved it.`);
           }
           const variant = item.variantId
             ? prod.variants.find((v) => v.id === item.variantId)
@@ -858,7 +923,9 @@ export async function placeOrderTransaction(
         createdAt: created.createdAt.toISOString(),
         updatedAt: created.updatedAt.toISOString(),
       };
-    });
+    }, { maxWait: 10_000, timeout: 15_000 });
+    invalidateCatalogCache();
+    return result;
   }
 
   return mutateLocalStore((db) => {
@@ -1059,6 +1126,15 @@ export async function verifyOrderPaymentAdmin(
       if (!order || !order.payment) throw new Error("Order or payment record not found.");
 
       if (action === "REJECT") {
+        for (const item of order.items) {
+          if (!item.productId) continue;
+          await tx.$executeRaw`
+            UPDATE "Inventory"
+            SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
+                "updatedAt" = NOW()
+            WHERE "productId" = ${item.productId}
+          `;
+        }
         await tx.payment.update({
           where: { id: order.payment.id },
           data: {
@@ -1088,26 +1164,31 @@ export async function verifyOrderPaymentAdmin(
       if (!order.stockDeducted) {
         for (const item of order.items) {
           if (!item.productId) continue;
-          const inv = await tx.inventory.findUnique({
-            where: { productId: item.productId },
-          });
-          if (!inv || inv.stockQuantity < item.quantity) {
+          const updatedRows = await tx.$queryRaw<
+            { id: string; stockQuantity: number; lowStockThreshold: number }[]
+          >`
+            UPDATE "Inventory"
+            SET "stockQuantity" = "stockQuantity" - ${item.quantity},
+                "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
+                "updatedAt" = NOW()
+            WHERE "productId" = ${item.productId}
+              AND "stockQuantity" >= ${item.quantity}
+            RETURNING "id", "stockQuantity", "lowStockThreshold"
+          `;
+          const invRow = updatedRows[0];
+          if (!invRow) {
             throw new Error(`Insufficient stock for ${item.productName} during confirmation.`);
           }
-          const newBalance = inv.stockQuantity - item.quantity;
-          await tx.inventory.update({
-            where: { id: inv.id },
-            data: { stockQuantity: newBalance },
-          });
+          const newBalance = invRow.stockQuantity;
           await tx.product.update({
             where: { id: item.productId },
             data: {
-              availabilityStatus: computeAvailability(newBalance, inv.lowStockThreshold),
+              availabilityStatus: computeAvailability(newBalance, invRow.lowStockThreshold),
             },
           });
           await tx.inventoryTransaction.create({
             data: {
-              inventoryId: inv.id,
+              inventoryId: invRow.id,
               type: InventoryTransactionType.ORDER_CONFIRMATION_DEDUCTION,
               quantity: -item.quantity,
               balanceAfter: newBalance,
@@ -1118,6 +1199,7 @@ export async function verifyOrderPaymentAdmin(
           });
         }
       }
+      invalidateCatalogCache();
 
       await tx.payment.update({
         where: { id: order.payment.id },

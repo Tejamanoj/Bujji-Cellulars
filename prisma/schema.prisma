@@ -203,6 +203,7 @@ model Product {
   @@index([brandId])
   @@index([slug])
   @@index([isActive, sellingPrice])
+  @@index([isActive, isFeatured, isTrending])
 }
 
 model ProductImage {
@@ -336,8 +337,10 @@ model Order {
   updatedAt          DateTime        @updatedAt
 
   @@index([userId])
+  @@index([userId, createdAt])
   @@index([orderNumber])
   @@index([status])
+  @@index([status, createdAt])
   @@index([createdAt])
 }
 
@@ -379,6 +382,7 @@ model Payment {
   updatedAt         DateTime      @updatedAt
 
   @@index([status])
+  @@index([upiReference])
 }
 
 model RepairBooking {
