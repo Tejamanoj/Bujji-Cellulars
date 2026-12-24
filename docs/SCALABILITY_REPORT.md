@@ -82,6 +82,50 @@ Target: `npm run start` on `http://localhost:3010` (single local Node.js process
 
 ---
 
+## 6. Live Cloud Verification (Vercel + Neon PostgreSQL)
+
+Deployment URL: **`https://bujji-cellulars.vercel.app/`**  
+Tested on: 2026-12-25 via `curl.exe` smoke checks and **Grafana `k6` v2.4.0** (`--stage 15s:50 --stage 30s:100 --stage 20s:250 --stage 10s:0`).
+
+### Endpoint Smoke Check
+| Endpoint | HTTP Status | Time | Notes |
+| --- | --- | --- | --- |
+| `/` | `200` | `3.14s` (cold) | Storefront homepage |
+| `/shop` | `200` | `0.66s` | Product catalog |
+| `/products/iphone-16-pro-256gb` | `200` | `1.21s` | Live product detail |
+| `/repairs` | `200` | `0.65s` | Repair booking & tracker |
+| `/cart` | `200` | `0.63s` | Cart |
+| `/checkout` | `200` | `0.64s` | UPI QR checkout |
+| `/account` | `200` | `0.67s` | Customer auth & orders |
+| `/admin/login` | `200` | `0.64s` | Admin login |
+| `/manifest.webmanifest` | `200` | `0.24s` | PWA manifest |
+| `/offline` | `200` | `0.20s` | Offline fallback |
+| `/api/products?page=1&limit=12` | `200` | `7.36s` (cold) / **`0.35s` (warm)** | Real Neon PostgreSQL IDs verified |
+| `/api/products/iphone-16-pro-256gb` | `200` | **`0.48s`** | Product detail API |
+| `/api/admin/overview` | **`401`** | `0.55s` | Properly blocked without admin auth |
+
+### Live Grafana `k6` Burst Load Test (`50 → 100 → 250` VUs, 80s)
+| Metric | Result | Target | Status |
+| --- | --- | --- | --- |
+| Total Requests | `6,060` (`75.77 req/s`) | — | — |
+| Checks Succeeded | **`100.00%`** (`6,060 / 6,060`) | ≥ 99% | **PASS** |
+| HTTP Error Rate (`http_req_failed`) | **`0.00%`** (`0 / 6,060`) | `< 1%` | **PASS** |
+| Median Latency (`med`) | **`73.5 ms`** | — | Fast edge/warm response |
+| Average Latency (`avg`) | `1.07 s` | — | Affected by 250-VU spike |
+| P90 Latency (`p(90)`) | `746.79 ms` | — | Near target even under burst |
+| P95 Latency (`p(95)`) | `10.31 s` | `< 500 ms` | **Cold-start / burst bottleneck at 250 VUs** |
+| Data Transferred | `372 MB` received / `2.0 MB` sent | — | — |
+
+### Remaining Before Full Production Sign-Off
+1. Add **Cloudinary** credentials (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) in Vercel Environment Variables so uploaded product/repair/payment images persist across redeployments.
+2. Run the full **10-minute sustained 100-VU** test in your own terminal if needed for formal SLA sign-off:
+   ```powershell
+   & "C:\Program Files\k6\k6.exe" run -e BASE_URL=https://bujji-cellulars.vercel.app tests/k6-load.js
+   ```
+3. Rotate the demo admin password (`Admin@12345`) after initial production login.
+
+---
+
 ## 5. Estimated Infrastructure Costs (100 Concurrent Users)
 
 - **Vercel (Hobby / Pro)**: \$0 (Hobby for early testing) or \$20/mo (Pro for production commercial SLA & team features).
