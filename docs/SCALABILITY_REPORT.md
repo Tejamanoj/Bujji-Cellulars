@@ -135,6 +135,19 @@ Header inspection on `https://bujji-cellulars.vercel.app/` revealed two primary 
 - Blocked `CANCELLED` / expired orders from being confirmed in `verifyOrderPaymentAdmin()` (both PostgreSQL and local fallback modes).
 - Secured private upload folders (`payments`, `repairs`, `customizations`) with server-side session checks in `/api/uploads/[folder]/[filename]` (`payments` restricted to `ADMIN`).
 
+### Independent Review Remediation (Verified)
+- **Transaction Rollback Fixed (`verifyOrderPaymentAdmin()`)**: Expired reservations now return `{ kind: "EXPIRED" }` from `prisma.$transaction()` so the `CANCELLED` status and `reservedQuantity` release **commit cleanly** before throwing HTTP `409 Conflict` (`HttpError`). Conditional `updateMany` guards `VERIFY`, `REJECT`, and expiry cleanup against double-deduction/double-release.
+  - Verified live via [`tests/test-tx-expiry.ts`](../tests/test-tx-expiry.ts) against Neon PostgreSQL (5 concurrent calls: `2× VERIFY`, `1× REJECT`, `2× releaseExpiredReservations`):
+    - Result: `['ERR:409', 'ERR:409', 'ERR:409', 'OK:0', 'OK:0']`
+    - Persisted DB state: `status = CANCELLED`, `stockQuantity = 5`, `reservedQuantity = 0` (**PASS — 0 double-releases**).
+- **Private Image Ownership & Production Storage (`uploads.ts`, `/api/uploads/**`)**:
+  - Private uploads (`payments`, `repairs`, `customizations`) require authentication; `products` uploads require `ADMIN`.
+  - Production disables local filesystem fallback and uses Cloudinary (`authenticated` type for private folders).
+  - Non-admin local-dev reads strictly verify `meta.ownerId === user.userId` (fail closed).
+- **Strict Admin Session Invalidation (`src/lib/auth.ts`)**: Admin JWTs missing `sessionVersion` are rejected (`401`), and DB connectivity errors fail closed in production (`503`).
+- **Fail-Closed Cron Cleanup (`/api/cron/release-expired`)**: Rejects requests with `503` if `CRON_SECRET` is missing and `401` if bearer token mismatches.
+- **Corrected Sustained `k6` Script (`tests/k6-load.js`)**: Verified via `k6 inspect` — ramps `1m -> 50`, `1m -> 100`, sustains **100 VUs for 10 full minutes**, ramps `1m -> 0`; rejects placeholder URLs and live production URL unless `ALLOW_PROD=true`; tracks per-endpoint `Trend` metrics (`home_duration`, `catalog_duration`, `search_duration`, `product_duration`).
+
 ### Verified vs. Pending Production Readiness
 - **Verified**:
   - **Cloudinary Live Connectivity**: Upload, HTTP `200` delivery via `res.cloudinary.com`, and cleanup verified against `.env` credentials (`CLOUDINARY_OK status=200 host=res.cloudinary.com`).

@@ -12,6 +12,7 @@ import {
 } from "@prisma/client";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/auth";
+import { HttpError } from "@/lib/api-helpers";
 import { mutateLocalStore, readLocalStore } from "@/lib/data/local-store";
 import type {
   AuditLogRecord,
@@ -1211,19 +1212,20 @@ export async function verifyOrderPaymentAdmin(
   adminId: string
 ) {
   if (await isDatabaseAvailable()) {
-    return prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
         include: { items: true, payment: true },
       });
-      if (!order || !order.payment) throw new Error("Order or payment record not found.");
+      if (!order || !order.payment) {
+        return { kind: "NOT_FOUND" as const };
+      }
       if (order.status === OrderStatus.CANCELLED) {
-        throw new Error(
-          "This order has expired or been cancelled and its stock reservation was released. It cannot be confirmed."
-        );
+        return { kind: "ALREADY_CANCELLED" as const };
       }
 
-      // Reject expired pending reservations even before cleanup cron/sweep runs
+      // Reject expired pending reservations even before cleanup cron/sweep runs.
+      // Return structured result so the cancellation & stock release COMMIT before responding 409.
       if (
         action === "VERIFY" &&
         order.status === OrderStatus.PENDING_PAYMENT &&
@@ -1252,13 +1254,34 @@ export async function verifyOrderPaymentAdmin(
               WHERE "productId" = ${item.productId}
             `;
           }
+          await tx.auditLog.create({
+            data: {
+              actorId: adminId,
+              action: "RESERVATION_EXPIRED_ON_VERIFY",
+              entityType: "Order",
+              entityId: order.id,
+              details: { orderNumber: order.orderNumber },
+            },
+          });
         }
-        throw new Error(
-          "Reservation expired after 30 minutes. Stock has been released and this order cannot be confirmed."
-        );
+        return { kind: "EXPIRED" as const };
       }
 
       if (action === "REJECT") {
+        const transitioned = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: OrderStatus.PENDING_PAYMENT,
+            stockDeducted: false,
+          },
+          data: {
+            status: OrderStatus.CANCELLED,
+            cancellationReason: notes || "Payment rejected by admin",
+          },
+        });
+        if (transitioned.count === 0) {
+          return { kind: "CONFLICT" as const };
+        }
         for (const item of order.items) {
           if (!item.productId) continue;
           await tx.$executeRaw`
@@ -1286,53 +1309,66 @@ export async function verifyOrderPaymentAdmin(
             details: { orderNumber: order.orderNumber, notes },
           },
         });
-        return { ok: true };
+        return { kind: "OK" as const };
       }
 
       if (order.payment.status === PaymentStatus.VERIFIED) {
-        return { ok: true };
+        return { kind: "OK" as const };
+      }
+
+      // Atomically claim the order for confirmation so concurrent verify requests cannot double-deduct stock
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: OrderStatus.PENDING_PAYMENT,
+          stockDeducted: false,
+        },
+        data: {
+          status: OrderStatus.CONFIRMED,
+          stockDeducted: true,
+        },
+      });
+      if (claimed.count === 0) {
+        return { kind: "CONFLICT" as const };
       }
 
       // Deduct inventory atomically on payment verification / order confirmation
-      if (!order.stockDeducted) {
-        for (const item of order.items) {
-          if (!item.productId) continue;
-          const updatedRows = await tx.$queryRaw<
-            { id: string; stockQuantity: number; lowStockThreshold: number }[]
-          >`
-            UPDATE "Inventory"
-            SET "stockQuantity" = "stockQuantity" - ${item.quantity},
-                "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
-                "updatedAt" = NOW()
-            WHERE "productId" = ${item.productId}
-              AND "stockQuantity" >= ${item.quantity}
-            RETURNING "id", "stockQuantity", "lowStockThreshold"
-          `;
-          const invRow = updatedRows[0];
-          if (!invRow) {
-            throw new Error(`Insufficient stock for ${item.productName} during confirmation.`);
-          }
-          const newBalance = invRow.stockQuantity;
-          await tx.product.update({
-            where: { id: item.productId },
-            data: {
-              availabilityStatus: computeAvailability(newBalance, invRow.lowStockThreshold),
-            },
-          });
-          await tx.inventoryTransaction.create({
-            data: {
-              inventoryId: invRow.id,
-              type: InventoryTransactionType.ORDER_CONFIRMATION_DEDUCTION,
-              quantity: -item.quantity,
-              balanceAfter: newBalance,
-              reason: `Confirmed order ${order.orderNumber}`,
-              referenceId: order.id,
-              actorId: adminId,
-            },
-          });
+      for (const item of order.items) {
+        if (!item.productId) continue;
+        const updatedRows = await tx.$queryRaw<
+          { id: string; stockQuantity: number; lowStockThreshold: number }[]
+        >`
+          UPDATE "Inventory"
+          SET "stockQuantity" = "stockQuantity" - ${item.quantity},
+              "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
+              "updatedAt" = NOW()
+          WHERE "productId" = ${item.productId}
+            AND "stockQuantity" >= ${item.quantity}
+          RETURNING "id", "stockQuantity", "lowStockThreshold"
+        `;
+        const invRow = updatedRows[0];
+        if (!invRow) {
+          throw new Error(`Insufficient stock for ${item.productName} during confirmation.`);
         }
+        const newBalance = invRow.stockQuantity;
+        await tx.product.update({
+          where: { id: item.productId },
+          data: {
+            availabilityStatus: computeAvailability(newBalance, invRow.lowStockThreshold),
+          },
+        });
+        await tx.inventoryTransaction.create({
+          data: {
+            inventoryId: invRow.id,
+            type: InventoryTransactionType.ORDER_CONFIRMATION_DEDUCTION,
+            quantity: -item.quantity,
+            balanceAfter: newBalance,
+            reason: `Confirmed order ${order.orderNumber}`,
+            referenceId: order.id,
+            actorId: adminId,
+          },
+        });
       }
-      invalidateCatalogCache();
 
       await tx.payment.update({
         where: { id: order.payment.id },
@@ -1341,14 +1377,6 @@ export async function verifyOrderPaymentAdmin(
           verifiedById: adminId,
           verifiedAt: new Date(),
           verificationNotes: notes || "UPI UTR verified by admin",
-        },
-      });
-
-      await tx.order.update({
-        where: { id: order.id },
-        data: {
-          status: OrderStatus.CONFIRMED,
-          stockDeducted: true,
         },
       });
 
@@ -1362,8 +1390,33 @@ export async function verifyOrderPaymentAdmin(
         },
       });
 
-      return { ok: true };
-    });
+      return { kind: "OK" as const };
+    }, { maxWait: 10_000, timeout: 15_000 });
+
+    invalidateCatalogCache();
+
+    if (txResult.kind === "NOT_FOUND") {
+      throw new HttpError("Order or payment record not found.", 404);
+    }
+    if (txResult.kind === "ALREADY_CANCELLED") {
+      throw new HttpError(
+        "This order has expired or been cancelled and its stock reservation was released. It cannot be confirmed.",
+        409
+      );
+    }
+    if (txResult.kind === "EXPIRED") {
+      throw new HttpError(
+        "Reservation expired after 30 minutes. Stock has been released and this order cannot be confirmed.",
+        409
+      );
+    }
+    if (txResult.kind === "CONFLICT") {
+      throw new HttpError(
+        "Order state changed concurrently. Please refresh and try again.",
+        409
+      );
+    }
+    return { ok: true };
   }
 
   return mutateLocalStore((db) => {

@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { PRIVATE_UPLOAD_FOLDERS } from "@/lib/security/uploads";
 
 const ALLOWED_FOLDERS = new Set([
   "products",
@@ -9,8 +10,6 @@ const ALLOWED_FOLDERS = new Set([
   "repairs",
   "customizations",
 ]);
-
-const PRIVATE_FOLDERS = new Set(["payments", "repairs", "customizations"]);
 
 const MIME_MAP: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -28,15 +27,6 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  // Enforce authorization for sensitive customer/payment/repair uploads
-  const isPrivate = PRIVATE_FOLDERS.has(folder);
-  if (isPrivate) {
-    const user = await getSessionUser();
-    if (!user || (folder === "payments" && user.role !== "ADMIN")) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-  }
-
   const safeName = path.basename(filename);
   if (safeName !== filename || !/^[a-zA-Z0-9._-]+$/.test(safeName)) {
     return NextResponse.json({ error: "Invalid filename" }, { status: 400 });
@@ -48,9 +38,37 @@ export async function GET(
     return NextResponse.json({ error: "Unsupported file type" }, { status: 400 });
   }
 
-  const fullPath = path.join(process.cwd(), ".data", "uploads", folder, safeName);
+  const isPrivate = PRIVATE_UPLOAD_FOLDERS.has(folder);
+  const uploadDir = path.join(process.cwd(), ".data", "uploads", folder);
+
+  if (isPrivate) {
+    const user = await getSessionUser();
+    if (!user) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    if (user.role !== "ADMIN") {
+      // Fail closed: require matching ownerId metadata for non-admin access
+      let ownerId: string | null = null;
+      try {
+        const metaRaw = await fs.readFile(
+          path.join(uploadDir, `.${safeName}.meta.json`),
+          "utf-8"
+        );
+        const meta = JSON.parse(metaRaw) as { ownerId?: string };
+        ownerId = meta.ownerId || null;
+      } catch {
+        ownerId = null;
+      }
+
+      if (!ownerId || ownerId !== user.userId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+  }
+
   try {
-    const buffer = await fs.readFile(fullPath);
+    const buffer = await fs.readFile(path.join(uploadDir, safeName));
     return new NextResponse(buffer, {
       status: 200,
       headers: {
