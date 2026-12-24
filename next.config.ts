@@ -47,6 +47,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/api/(admin|auth|orders|repairs|customizations|cron)/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "private, no-store, no-cache, must-revalidate, max-age=0",
+          },
+        ],
+      },
     ];
   },
   turbopack: {

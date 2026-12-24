@@ -116,6 +116,19 @@ Tested on: 2026-12-25 via `curl.exe` smoke checks and **Grafana `k6` v2.4.0** (`
 | P95 Latency (`p(95)`) | `10.31 s` | `< 500 ms` | **Cold-start / burst bottleneck at 250 VUs** |
 | Data Transferred | `372 MB` received / `2.0 MB` sent | — | — |
 
+### Root Cause of High P95 Latency (`10.31 s`)
+Header inspection on `https://bujji-cellulars.vercel.app/` revealed two primary bottlenecks:
+1. **Cross-Continent Region Mismatch**: `X-Vercel-Id: bom1::iad1::...` showed Vercel Serverless Functions executing in **US East (`iad1`)** while Neon PostgreSQL runs in **Singapore (`ap-southeast-1`)**. Every uncached SQL query incurred ~250–300 ms cross-ocean RTT.
+   - **Fix**: Added `vercel.json` pinning serverless execution to **`sin1` (Singapore)** directly adjacent to Neon `ap-southeast-1`.
+2. **CDN Cache Bypass**: `X-Vercel-Cache: MISS` and `Cache-Control: public` (missing `s-maxage`) meant every API call hit serverless + Neon instead of Vercel's CDN edge.
+   - **Fix**: Added explicit `CDN-Cache-Control` and `Vercel-CDN-Cache-Control: public, s-maxage=60, stale-while-revalidate=300` on `GET /api/products` and `GET /api/products/[slug]`, and `private, no-store, no-cache, must-revalidate, max-age=0` on all `/api/(admin|auth|orders|repairs|customizations|cron)/*` endpoints.
+
+### Additional Security & Reliability Fixes Applied
+- Removed hardcoded email prefill from `/admin/login`.
+- Added `POST /api/admin/security/rotate-password` enforcing 12+ char strong password policy, audit logging, and cookie clearing.
+- Secured private upload folders (`payments`, `repairs`, `customizations`) with server-side session checks in `/api/uploads/[folder]/[filename]` (`payments` restricted to `ADMIN`).
+- Added Vercel Cron route `GET /api/cron/release-expired` (`CRON_SECRET`-protected) with atomic conditional `updateMany` so concurrent runs cannot double-release reserved stock.
+
 ### Remaining Before Full Production Sign-Off
 1. Add **Cloudinary** credentials (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) in Vercel Environment Variables so uploaded product/repair/payment images persist across redeployments.
 2. Run the full **10-minute sustained 100-VU** test in your own terminal if needed for formal SLA sign-off:
