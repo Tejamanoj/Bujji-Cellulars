@@ -1,0 +1,123 @@
+import { cookies } from "next/headers";
+import { SignJWT, jwtVerify } from "jose";
+import bcrypt from "bcryptjs";
+import type { RoleType } from "@/types/domain";
+
+export const SESSION_COOKIE_NAME = "bujji_session";
+
+function getSecretKey(): Uint8Array {
+  const secret =
+    process.env.AUTH_SECRET ||
+    (process.env.NODE_ENV !== "production"
+      ? "bujji-cellulars-local-dev-secret-change-in-production"
+      : "");
+  if (!secret) {
+    throw new Error("AUTH_SECRET environment variable must be set in production.");
+  }
+  return new TextEncoder().encode(secret);
+}
+
+export interface SessionPayload {
+  userId: string;
+  email: string;
+  name: string;
+  role: RoleType;
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, 10);
+}
+
+export async function verifyPassword(
+  password: string,
+  hash: string
+): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
+
+export async function createSessionToken(payload: SessionPayload): Promise<string> {
+  return new SignJWT({ ...payload })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("7d")
+    .sign(getSecretKey());
+}
+
+export async function verifySessionToken(
+  token: string
+): Promise<SessionPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey());
+    if (
+      typeof payload.userId !== "string" ||
+      typeof payload.email !== "string" ||
+      typeof payload.name !== "string" ||
+      (payload.role !== "CUSTOMER" && payload.role !== "ADMIN")
+    ) {
+      return null;
+    }
+    return {
+      userId: payload.userId,
+      email: payload.email,
+      name: payload.name,
+      role: payload.role,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getSessionUser(): Promise<SessionPayload | null> {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) return null;
+    return await verifySessionToken(token);
+  } catch {
+    return null;
+  }
+}
+
+export async function setSessionCookie(payload: SessionPayload): Promise<void> {
+  const token = await createSessionToken(payload);
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 7,
+  });
+}
+
+export async function clearSessionCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(SESSION_COOKIE_NAME);
+}
+
+export async function requireUser(): Promise<SessionPayload> {
+  const user = await getSessionUser();
+  if (!user) {
+    throw new AuthError("Authentication required", 401);
+  }
+  return user;
+}
+
+export async function requireAdmin(): Promise<SessionPayload> {
+  const user = await getSessionUser();
+  if (!user) {
+    throw new AuthError("Authentication required", 401);
+  }
+  if (user.role !== "ADMIN") {
+    throw new AuthError("Administrator privileges required", 403);
+  }
+  return user;
+}
+
+export class AuthError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}

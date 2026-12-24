@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+import { getCategories, listProducts } from "@/lib/data/store-service";
+import { handleApiError } from "@/lib/api-helpers";
+
+export async function GET(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const search = searchParams.get("search") || undefined;
+    const category = searchParams.get("category") || undefined;
+    const brand = searchParams.get("brand") || undefined;
+    const minPriceParam = searchParams.get("minPrice");
+    const maxPriceParam = searchParams.get("maxPrice");
+    const inStockOnly = searchParams.get("inStock") === "true";
+    const sort = searchParams.get("sort") || undefined;
+    const page = Math.max(1, Number(searchParams.get("page") || "1"));
+    const limit = Math.min(48, Math.max(1, Number(searchParams.get("limit") || "12")));
+
+    const [allProducts, categories] = await Promise.all([
+      listProducts({
+        search,
+        category,
+        brand,
+        minPrice: minPriceParam ? Number(minPriceParam) : undefined,
+        maxPrice: maxPriceParam ? Number(maxPriceParam) : undefined,
+        inStockOnly,
+        sort,
+      }),
+      getCategories(),
+    ]);
+
+    const allBrandsList = await listProducts();
+    const brands = Array.from(
+      new Set(allBrandsList.map((p) => p.brand))
+    ).sort();
+
+    const total = allProducts.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const offset = (page - 1) * limit;
+    const items = allProducts.slice(offset, offset + limit);
+
+    return NextResponse.json({
+      items,
+      total,
+      page,
+      totalPages,
+      categories,
+      brands,
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

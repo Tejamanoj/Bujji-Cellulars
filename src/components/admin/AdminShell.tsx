@@ -1,0 +1,103 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Boxes,
+  LayoutDashboard,
+  LogOut,
+  Package,
+  ShoppingCart,
+  Store,
+  Users,
+  Wrench,
+} from "lucide-react";
+
+const ADMIN_NAV = [
+  { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "Products", href: "/admin/products", icon: Package },
+  { label: "Inventory", href: "/admin/inventory", icon: Boxes },
+  { label: "Orders & UPI", href: "/admin/orders", icon: ShoppingCart },
+  { label: "Repairs", href: "/admin/repairs", icon: Wrench },
+  { label: "Customers", href: "/admin/customers", icon: Users },
+];
+
+export function AdminShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+
+  if (pathname === "/admin/login") {
+    return <>{children}</>;
+  }
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/admin/login");
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F4F6FA] flex flex-col lg:flex-row">
+      {/* Sidebar */}
+      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#E5E7EB] bg-white flex flex-col">
+        <div className="flex h-16 items-center gap-2.5 border-b border-[#E5E7EB] px-5">
+          <div className="relative h-9 w-9 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+            <Image
+              src="/images/bujji-logo.jpg"
+              alt="Bujji Cellulars Logo"
+              fill
+              sizes="36px"
+              className="object-contain p-0.5"
+            />
+          </div>
+          <div className="leading-none">
+            <p className="text-sm font-bold text-[#111827]">Bujji Admin</p>
+            <p className="text-[11px] text-[#64748B]">Management Portal</p>
+          </div>
+        </div>
+
+        <nav className="flex lg:flex-col gap-1 overflow-x-auto p-3 flex-1">
+          {ADMIN_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-[#EFF6FF] text-[#2563EB]"
+                    : "text-[#64748B] hover:bg-[#F4F6FA] hover:text-[#111827]"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="hidden lg:block border-t border-[#E5E7EB] p-3 space-y-1">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#64748B] hover:bg-[#F4F6FA] hover:text-[#111827]"
+          >
+            <Store className="h-4 w-4" />
+            View Storefront
+          </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">{children}</div>
+    </div>
+  );
+}

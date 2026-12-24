@@ -1,0 +1,118 @@
+"use client";
+
+import { useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { Menu, Search, ShoppingBag, User } from "lucide-react";
+import { SearchModal } from "@/components/navigation/SearchModal";
+import { MobileMenu } from "@/components/navigation/MobileMenu";
+import { useCart } from "@/components/cart/CartProvider";
+
+const NAV_LINKS = [
+  { label: "Smartphones", href: "/shop?category=smartphones" },
+  { label: "Accessories", href: "/shop?category=mobile-accessories" },
+  { label: "Appliances", href: "/shop?category=televisions" },
+  { label: "Power & Inverters", href: "/shop?category=inverters" },
+  { label: "Repairs", href: "/repairs" },
+];
+
+export function Navbar() {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const { totalItems, mounted } = useCart();
+
+  return (
+    <>
+      <header className="sticky top-0 z-40 w-full border-b border-[#E5E7EB] bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          {/* Brand Logo */}
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 text-[#111827] transition-opacity hover:opacity-90"
+          >
+            <div className="relative h-10 w-10 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-xs">
+              <Image
+                src="/images/bujji-logo.jpg"
+                alt="Bujji Cellulars Logo"
+                fill
+                sizes="40px"
+                className="object-contain p-0.5"
+                priority
+              />
+            </div>
+            <div className="flex flex-col leading-none">
+              <span className="text-base font-bold tracking-tight">
+                Bujji <span className="text-[#2563EB]">Cellulars</span>
+              </span>
+              <span className="text-[10px] font-medium uppercase tracking-widest text-[#64748B]">
+                Mobiles &amp; Electronics
+              </span>
+            </div>
+          </Link>
+
+          {/* Desktop Navigation */}
+          <nav className="hidden items-center gap-1 lg:flex">
+            {NAV_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-[#64748B] transition-colors hover:bg-[#F4F6FA] hover:text-[#111827]"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+
+          {/* Actions */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search products"
+              className="flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] px-3 text-sm text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:text-[#111827]"
+            >
+              <Search className="h-4 w-4" />
+              <span className="hidden md:inline">Search...</span>
+            </button>
+
+            <Link
+              href="/account"
+              aria-label="Customer account"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111827] transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB]"
+            >
+              <User className="h-4 w-4" />
+            </Link>
+
+            <Link
+              href="/cart"
+              aria-label="Shopping cart"
+              className="relative flex h-10 items-center gap-2 rounded-xl bg-[#111827] px-3.5 text-sm font-medium text-white transition-colors hover:bg-[#2563EB]"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span className="hidden sm:inline">Cart</span>
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#2563EB] px-1.5 text-[11px] font-semibold text-white">
+                {mounted ? totalItems : 0}
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open menu"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#111827] lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <MobileMenu
+        open={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        navLinks={NAV_LINKS}
+      />
+    </>
+  );
+}

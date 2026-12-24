@@ -1,0 +1,2229 @@
+import crypto from "crypto";
+import {
+  FulfillmentType,
+  InventoryTransactionType,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  RepairCategory,
+  RepairStatus,
+  RoleType,
+  CustomizationStatus,
+} from "@prisma/client";
+import { isDatabaseAvailable, prisma } from "@/lib/db";
+import { hashPassword, verifyPassword } from "@/lib/auth";
+import { mutateLocalStore, readLocalStore } from "@/lib/data/local-store";
+import type {
+  AuditLogRecord,
+  CategoryRecord,
+  CouponRecord,
+  CustomizationRecord,
+  InventoryTransactionRecord,
+  OrderRecord,
+  ProductRecord,
+  RepairBookingRecord,
+  StoreSettingsRecord,
+  UserSummaryRecord,
+} from "@/types/domain";
+
+const CUSTOM_COVER_PRICES: Record<string, number> = {
+  "Matte Hard Case": 499,
+  "MagSafe Clear": 599,
+  "Tempered Glass": 649,
+  "Armor Rugged": 699,
+};
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function computeAvailability(
+  stock: number,
+  threshold: number
+): "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" {
+  if (stock <= 0) return "OUT_OF_STOCK";
+  if (stock <= threshold) return "LOW_STOCK";
+  return "IN_STOCK";
+}
+
+function mapPrismaProduct(p: {
+  id: string;
+  name: string;
+  slug: string;
+  model: string;
+  description: string;
+  specifications: unknown;
+  sellingPrice: { toString(): string };
+  originalPrice: { toString(): string } | null;
+  warrantyInfo: string;
+  isFeatured: boolean;
+  isTrending: boolean;
+  isActive: boolean;
+  brand: { name: string; slug: string };
+  category: { name: string; slug: string };
+  images: { id: string; url: string; altText: string | null }[];
+  variants: {
+    id: string;
+    sku: string;
+    name: string;
+    colorName: string | null;
+    colorHex: string | null;
+    storageOrSpec: string | null;
+    priceOverride: { toString(): string } | null;
+    stockQuantity: number;
+  }[];
+  inventory: { stockQuantity: number; lowStockThreshold: number } | null;
+  reviews: {
+    id: string;
+    author: string;
+    rating: number;
+    title: string | null;
+    comment: string;
+    createdAt: Date;
+  }[];
+}): ProductRecord {
+  const stock = p.inventory?.stockQuantity ?? 0;
+  const threshold = p.inventory?.lowStockThreshold ?? 5;
+  const avgRating =
+    p.reviews.length > 0
+      ? Number(
+          (
+            p.reviews.reduce((sum, r) => sum + r.rating, 0) / p.reviews.length
+          ).toFixed(1)
+        )
+      : 4.8;
+
+  return {
+    id: p.id,
+    name: p.name,
+    slug: p.slug,
+    model: p.model,
+    brand: p.brand.name,
+    brandSlug: p.brand.slug,
+    category: p.category.name,
+    categorySlug: p.category.slug,
+    description: p.description,
+    specifications: (p.specifications as Record<string, string>) || {},
+    sellingPrice: Number(p.sellingPrice.toString()),
+    originalPrice: p.originalPrice ? Number(p.originalPrice.toString()) : null,
+    warrantyInfo: p.warrantyInfo,
+    availabilityStatus: computeAvailability(stock, threshold),
+    stockQuantity: stock,
+    lowStockThreshold: threshold,
+    isFeatured: p.isFeatured,
+    isTrending: p.isTrending,
+    isActive: p.isActive,
+    images: p.images,
+    variants: p.variants.map((v) => ({
+      id: v.id,
+      sku: v.sku,
+      name: v.name,
+      colorName: v.colorName,
+      colorHex: v.colorHex,
+      storageOrSpec: v.storageOrSpec,
+      priceOverride: v.priceOverride ? Number(v.priceOverride.toString()) : null,
+      stockQuantity: v.stockQuantity,
+    })),
+    reviews: p.reviews.map((r) => ({
+      id: r.id,
+      author: r.author,
+      rating: r.rating,
+      title: r.title,
+      comment: r.comment,
+      createdAt: r.createdAt.toISOString(),
+    })),
+    rating: avgRating,
+  };
+}
+
+export async function getStoreSettings(): Promise<StoreSettingsRecord> {
+  if (await isDatabaseAvailable()) {
+    const s = await prisma.storeSettings.findUnique({ where: { id: "default" } });
+    if (s) {
+      return {
+        storeName: s.storeName,
+        upiId: s.upiId,
+        upiDisplayName: s.upiDisplayName,
+        freeDeliveryAbove: Number(s.freeDeliveryAbove.toString()),
+        standardDeliveryFee: Number(s.standardDeliveryFee.toString()),
+        storeAddress: s.storeAddress,
+        storePhone: s.storePhone,
+        storeEmail: s.storeEmail,
+      };
+    }
+  }
+  const db = await readLocalStore();
+  return db.settings;
+}
+
+export async function getCategories(): Promise<CategoryRecord[]> {
+  if (await isDatabaseAvailable()) {
+    const rows = await prisma.category.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: "asc" },
+    });
+    return rows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || "",
+      iconName: c.iconName,
+      sortOrder: c.sortOrder,
+      isActive: c.isActive,
+    }));
+  }
+  const db = await readLocalStore();
+  return db.categories
+    .filter((c) => c.isActive)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export async function listProducts(filters?: {
+  search?: string;
+  category?: string;
+  brand?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  inStockOnly?: boolean;
+  sort?: string;
+  includeInactive?: boolean;
+}): Promise<ProductRecord[]> {
+  let list: ProductRecord[];
+
+  if (await isDatabaseAvailable()) {
+    const rows = await prisma.product.findMany({
+      where: filters?.includeInactive ? {} : { isActive: true },
+      include: {
+        brand: true,
+        category: true,
+        images: { orderBy: { sortOrder: "asc" } },
+        variants: { where: { isActive: true } },
+        inventory: true,
+        reviews: { orderBy: { createdAt: "desc" } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    list = rows.map(mapPrismaProduct);
+  } else {
+    const db = await readLocalStore();
+    list = db.products.filter((p) => (filters?.includeInactive ? true : p.isActive));
+  }
+
+  if (filters?.search) {
+    const q = filters.search.trim().toLowerCase();
+    list = list.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.brand.toLowerCase().includes(q) ||
+        p.model.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+    );
+  }
+
+  if (filters?.category && filters.category !== "all") {
+    list = list.filter((p) => p.categorySlug === filters.category);
+  }
+
+  if (filters?.brand && filters.brand !== "all") {
+    list = list.filter(
+      (p) => p.brandSlug === filters.brand || p.brand.toLowerCase() === filters.brand?.toLowerCase()
+    );
+  }
+
+  if (typeof filters?.minPrice === "number" && !Number.isNaN(filters.minPrice)) {
+    list = list.filter((p) => p.sellingPrice >= filters.minPrice!);
+  }
+
+  if (typeof filters?.maxPrice === "number" && !Number.isNaN(filters.maxPrice)) {
+    list = list.filter((p) => p.sellingPrice <= filters.maxPrice!);
+  }
+
+  if (filters?.inStockOnly) {
+    list = list.filter((p) => p.stockQuantity > 0);
+  }
+
+  switch (filters?.sort) {
+    case "price_asc":
+      list = [...list].sort((a, b) => a.sellingPrice - b.sellingPrice);
+      break;
+    case "price_desc":
+      list = [...list].sort((a, b) => b.sellingPrice - a.sellingPrice);
+      break;
+    case "rating":
+      list = [...list].sort((a, b) => b.rating - a.rating);
+      break;
+    default:
+      list = [...list].sort((a, b) => {
+        if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
+        if (a.isTrending !== b.isTrending) return a.isTrending ? -1 : 1;
+        return 0;
+      });
+  }
+
+  return list;
+}
+
+export async function getProductBySlug(slug: string): Promise<ProductRecord | null> {
+  if (await isDatabaseAvailable()) {
+    const row = await prisma.product.findUnique({
+      where: { slug },
+      include: {
+        brand: true,
+        category: true,
+        images: { orderBy: { sortOrder: "asc" } },
+        variants: { where: { isActive: true } },
+        inventory: true,
+        reviews: { orderBy: { createdAt: "desc" } },
+      },
+    });
+    return row ? mapPrismaProduct(row) : null;
+  }
+
+  const db = await readLocalStore();
+  return db.products.find((p) => p.slug === slug && p.isActive) ?? null;
+}
+
+export async function getCouponByCode(code: string): Promise<CouponRecord | null> {
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return null;
+
+  if (await isDatabaseAvailable()) {
+    const c = await prisma.coupon.findUnique({ where: { code: normalized } });
+    if (!c || !c.isActive) return null;
+    if (c.expiresAt && c.expiresAt.getTime() < Date.now()) return null;
+    return {
+      id: c.id,
+      code: c.code,
+      description: c.description,
+      discountType: c.discountType === "PERCENT" ? "PERCENT" : "FLAT",
+      discountValue: Number(c.discountValue.toString()),
+      minOrderValue: Number(c.minOrderValue.toString()),
+      maxDiscount: c.maxDiscount ? Number(c.maxDiscount.toString()) : null,
+      isActive: c.isActive,
+    };
+  }
+
+  const db = await readLocalStore();
+  return db.coupons.find((c) => c.code === normalized && c.isActive) ?? null;
+}
+
+export async function authenticateUser(email: string, password: string) {
+  const normalized = email.trim().toLowerCase();
+
+  if (await isDatabaseAvailable()) {
+    const user = await prisma.user.findUnique({
+      where: { email: normalized },
+      include: { role: true },
+    });
+    if (!user || !user.isActive) return null;
+    const valid = await verifyPassword(password, user.passwordHash);
+    if (!valid) return null;
+    return {
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role.name as "CUSTOMER" | "ADMIN",
+    };
+  }
+
+  const db = await readLocalStore();
+  const user = db.users.find((u) => u.email === normalized && u.isActive);
+  if (!user) return null;
+  const valid = await verifyPassword(password, user.passwordHash);
+  if (!valid) return null;
+  return {
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+  };
+}
+
+export async function registerCustomer(input: {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+}) {
+  const normalized = input.email.trim().toLowerCase();
+  const passwordHash = await hashPassword(input.password);
+
+  if (await isDatabaseAvailable()) {
+    const existing = await prisma.user.findUnique({ where: { email: normalized } });
+    if (existing) {
+      throw new Error("An account with this email already exists.");
+    }
+    const role = await prisma.role.upsert({
+      where: { name: RoleType.CUSTOMER },
+      update: {},
+      create: { name: RoleType.CUSTOMER, description: "Customer role" },
+    });
+    const created = await prisma.user.create({
+      data: {
+        name: input.name,
+        email: normalized,
+        phone: input.phone,
+        passwordHash,
+        roleId: role.id,
+        customerProfile: { create: {} },
+      },
+      include: { role: true },
+    });
+    return {
+      userId: created.id,
+      email: created.email,
+      name: created.name,
+      role: created.role.name as "CUSTOMER" | "ADMIN",
+    };
+  }
+
+  return mutateLocalStore((db) => {
+    const existing = db.users.find((u) => u.email === normalized);
+    if (existing) {
+      throw new Error("An account with this email already exists.");
+    }
+    const userId = `user-${crypto.randomUUID().slice(0, 8)}`;
+    db.users.push({
+      id: userId,
+      name: input.name,
+      email: normalized,
+      phone: input.phone,
+      role: "CUSTOMER",
+      isActive: true,
+      passwordHash,
+      addresses: [],
+      createdAt: new Date().toISOString(),
+    });
+    return {
+      userId,
+      email: normalized,
+      name: input.name,
+      role: "CUSTOMER" as const,
+    };
+  });
+}
+
+export async function getCustomerAccountData(userId: string) {
+  if (await isDatabaseAvailable()) {
+    const [user, orders, repairs, customizations] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        include: { addresses: true, role: true },
+      }),
+      prisma.order.findMany({
+        where: { userId },
+        include: { items: true, payment: true, coupon: true },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.repairBooking.findMany({
+        where: { userId },
+        include: { statusHistory: { orderBy: { createdAt: "asc" } } },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.customization.findMany({
+        where: { userId },
+        include: { images: true },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+
+    return {
+      user: user
+        ? {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            phone: user.phone,
+            role: user.role.name,
+            addresses: user.addresses,
+          }
+        : null,
+      orders: orders.map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        userId: o.userId,
+        customerName: o.customerName,
+        customerEmail: o.customerEmail,
+        customerPhone: o.customerPhone,
+        fulfillmentType: o.fulfillmentType,
+        shippingAddress: (o.shippingAddress as Record<string, string>) || null,
+        status: o.status,
+        subtotal: Number(o.subtotal.toString()),
+        deliveryFee: Number(o.deliveryFee.toString()),
+        discountAmount: Number(o.discountAmount.toString()),
+        totalAmount: Number(o.totalAmount.toString()),
+        couponCode: o.coupon?.code || null,
+        cancellationReason: o.cancellationReason,
+        stockDeducted: o.stockDeducted,
+        stockRestored: o.stockRestored,
+        items: o.items.map((i) => ({
+          id: i.id,
+          productId: i.productId,
+          variantId: i.variantId,
+          customizationId: i.customizationId,
+          productName: i.productName,
+          variantLabel: i.variantLabel,
+          quantity: i.quantity,
+          unitPrice: Number(i.unitPrice.toString()),
+          totalPrice: Number(i.totalPrice.toString()),
+        })),
+        payment: o.payment
+          ? {
+              id: o.payment.id,
+              method: o.payment.method,
+              status: o.payment.status,
+              amount: Number(o.payment.amount.toString()),
+              upiReference: o.payment.upiReference,
+              screenshotUrl: o.payment.screenshotUrl,
+              verifiedAt: o.payment.verifiedAt?.toISOString() || null,
+              verificationNotes: o.payment.verificationNotes,
+            }
+          : null,
+        createdAt: o.createdAt.toISOString(),
+        updatedAt: o.updatedAt.toISOString(),
+      })),
+      repairs: repairs.map((r) => ({
+        id: r.id,
+        referenceNumber: r.referenceNumber,
+        userId: r.userId,
+        customerName: r.customerName,
+        customerPhone: r.customerPhone,
+        customerEmail: r.customerEmail,
+        mobileBrand: r.mobileBrand,
+        deviceModel: r.deviceModel,
+        repairCategory: r.repairCategory,
+        issueDescription: r.issueDescription,
+        imageUrls: (r.imageUrls as string[]) || [],
+        preferredDate: r.preferredDate.toISOString().split("T")[0],
+        status: r.status,
+        diagnosisNotes: r.diagnosisNotes,
+        estimatedCost: r.estimatedCost ? Number(r.estimatedCost.toString()) : null,
+        finalCost: r.finalCost ? Number(r.finalCost.toString()) : null,
+        customerApproved: r.customerApproved,
+        statusHistory: r.statusHistory.map((h) => ({
+          id: h.id,
+          status: h.status,
+          note: h.note,
+          createdAt: h.createdAt.toISOString(),
+        })),
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+      customizations: customizations.map((c) => ({
+        id: c.id,
+        userId: c.userId,
+        orderId: c.orderId,
+        mobileBrand: c.mobileBrand,
+        mobileModel: c.mobileModel,
+        coverType: c.coverType,
+        templateName: c.templateName,
+        backgroundHex: c.backgroundHex,
+        customText: c.customText,
+        textColorHex: c.textColorHex,
+        transformState: (c.transformState as CustomizationRecord["transformState"]) || {
+          x: 0,
+          y: 0,
+          scale: 1,
+          rotation: 0,
+        },
+        instructions: c.instructions,
+        unitPrice: Number(c.unitPrice.toString()),
+        status: c.status,
+        originalImageUrl: c.images[0]?.originalUrl || null,
+        previewUrl: c.images[0]?.previewUrl || null,
+        createdAt: c.createdAt.toISOString(),
+        updatedAt: c.updatedAt.toISOString(),
+      })),
+    };
+  }
+
+  const db = await readLocalStore();
+  const user = db.users.find((u) => u.id === userId) || null;
+  return {
+    user: user
+      ? {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          role: user.role,
+          addresses: user.addresses,
+        }
+      : null,
+    orders: db.orders.filter((o) => o.userId === userId),
+    repairs: db.repairs.filter((r) => r.userId === userId),
+    customizations: db.customizations.filter((c) => c.userId === userId),
+  };
+}
+
+export async function createCustomization(
+  input: {
+    mobileBrand: string;
+    mobileModel: string;
+    coverType: string;
+    templateName?: string;
+    backgroundHex: string;
+    customText?: string;
+    textColorHex: string;
+    transformState: { x: number; y: number; scale: number; rotation: number };
+    instructions?: string;
+    uploadedImageUrl?: string;
+    previewDataUrl?: string;
+  },
+  userId?: string
+): Promise<CustomizationRecord> {
+  const unitPrice = CUSTOM_COVER_PRICES[input.coverType] ?? 599;
+
+  if (await isDatabaseAvailable()) {
+    const created = await prisma.customization.create({
+      data: {
+        userId: userId ?? null,
+        mobileBrand: input.mobileBrand,
+        mobileModel: input.mobileModel,
+        coverType: input.coverType,
+        templateName: input.templateName || null,
+        backgroundHex: input.backgroundHex,
+        customText: input.customText || null,
+        textColorHex: input.textColorHex,
+        transformState: input.transformState,
+        instructions: input.instructions || null,
+        unitPrice,
+        status: CustomizationStatus.PENDING,
+        images:
+          input.uploadedImageUrl || input.previewDataUrl
+            ? {
+                create: {
+                  originalUrl: input.uploadedImageUrl || input.previewDataUrl || "",
+                  previewUrl: input.previewDataUrl || null,
+                },
+              }
+            : undefined,
+      },
+      include: { images: true },
+    });
+
+    return {
+      id: created.id,
+      userId: created.userId,
+      orderId: created.orderId,
+      mobileBrand: created.mobileBrand,
+      mobileModel: created.mobileModel,
+      coverType: created.coverType,
+      templateName: created.templateName,
+      backgroundHex: created.backgroundHex,
+      customText: created.customText,
+      textColorHex: created.textColorHex,
+      transformState: created.transformState as CustomizationRecord["transformState"],
+      instructions: created.instructions,
+      unitPrice: Number(created.unitPrice.toString()),
+      status: created.status,
+      originalImageUrl: created.images[0]?.originalUrl || null,
+      previewUrl: created.images[0]?.previewUrl || null,
+      createdAt: created.createdAt.toISOString(),
+      updatedAt: created.updatedAt.toISOString(),
+    };
+  }
+
+  return mutateLocalStore((db) => {
+    const now = new Date().toISOString();
+    const record: CustomizationRecord = {
+      id: `cust-${crypto.randomUUID().slice(0, 8)}`,
+      userId: userId ?? null,
+      orderId: null,
+      mobileBrand: input.mobileBrand,
+      mobileModel: input.mobileModel,
+      coverType: input.coverType,
+      templateName: input.templateName || null,
+      backgroundHex: input.backgroundHex,
+      customText: input.customText || null,
+      textColorHex: input.textColorHex,
+      transformState: input.transformState,
+      instructions: input.instructions || null,
+      unitPrice,
+      status: "PENDING",
+      originalImageUrl: input.uploadedImageUrl || null,
+      previewUrl: input.previewDataUrl || null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.customizations.unshift(record);
+    return record;
+  });
+}
+
+export async function placeOrderTransaction(
+  input: {
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    fulfillmentType: "HOME_DELIVERY" | "STORE_PICKUP";
+    shippingAddress?: Record<string, string>;
+    couponCode?: string;
+    upiReference: string;
+    screenshotUrl?: string;
+    items: {
+      productId?: string;
+      variantId?: string;
+      customizationId?: string;
+      quantity: number;
+    }[];
+  },
+  userId?: string
+): Promise<OrderRecord> {
+  const settings = await getStoreSettings();
+  const orderNumber = `BC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  if (await isDatabaseAvailable()) {
+    return prisma.$transaction(async (tx) => {
+      let subtotal = 0;
+      const lineItems: {
+        productId?: string;
+        variantId?: string;
+        customizationId?: string;
+        productName: string;
+        variantLabel?: string;
+        quantity: number;
+        unitPrice: number;
+        totalPrice: number;
+      }[] = [];
+
+      const customizationIds: string[] = [];
+
+      for (const item of input.items) {
+        if (item.customizationId) {
+          const cust = await tx.customization.findUnique({
+            where: { id: item.customizationId },
+          });
+          if (!cust) throw new Error("Custom cover design not found.");
+          const unitPrice = Number(cust.unitPrice.toString());
+          const totalPrice = unitPrice * item.quantity;
+          subtotal += totalPrice;
+          customizationIds.push(cust.id);
+          lineItems.push({
+            customizationId: cust.id,
+            productName: `Custom Cover — ${cust.mobileBrand} ${cust.mobileModel}`,
+            variantLabel: cust.coverType,
+            quantity: item.quantity,
+            unitPrice,
+            totalPrice,
+          });
+        } else if (item.productId) {
+          const prod = await tx.product.findUnique({
+            where: { id: item.productId },
+            include: { inventory: true, variants: true },
+          });
+          if (!prod || !prod.isActive) {
+            throw new Error("One or more selected products are unavailable.");
+          }
+          const availableStock = prod.inventory?.stockQuantity ?? 0;
+          if (availableStock < item.quantity) {
+            throw new Error(`Insufficient stock for ${prod.name}. Only ${availableStock} left.`);
+          }
+          const variant = item.variantId
+            ? prod.variants.find((v) => v.id === item.variantId)
+            : undefined;
+          const unitPrice = variant?.priceOverride
+            ? Number(variant.priceOverride.toString())
+            : Number(prod.sellingPrice.toString());
+          const totalPrice = unitPrice * item.quantity;
+          subtotal += totalPrice;
+          lineItems.push({
+            productId: prod.id,
+            variantId: variant?.id,
+            productName: prod.name,
+            variantLabel: variant?.name,
+            quantity: item.quantity,
+            unitPrice,
+            totalPrice,
+          });
+        }
+      }
+
+      if (lineItems.length === 0) {
+        throw new Error("No valid order items provided.");
+      }
+
+      let discountAmount = 0;
+      let couponId: string | undefined;
+      let couponCodeUsed: string | null = null;
+      if (input.couponCode) {
+        const coupon = await tx.coupon.findUnique({
+          where: { code: input.couponCode.trim().toUpperCase() },
+        });
+        if (coupon && coupon.isActive && subtotal >= Number(coupon.minOrderValue.toString())) {
+          couponId = coupon.id;
+          couponCodeUsed = coupon.code;
+          if (coupon.discountType === "PERCENT") {
+            const raw = (subtotal * Number(coupon.discountValue.toString())) / 100;
+            const cap = coupon.maxDiscount ? Number(coupon.maxDiscount.toString()) : raw;
+            discountAmount = Math.min(raw, cap);
+          } else {
+            discountAmount = Number(coupon.discountValue.toString());
+          }
+          discountAmount = Math.min(discountAmount, subtotal);
+        }
+      }
+
+      const deliveryFee =
+        input.fulfillmentType === "STORE_PICKUP" || subtotal >= settings.freeDeliveryAbove
+          ? 0
+          : settings.standardDeliveryFee;
+
+      const totalAmount = Math.max(0, subtotal - discountAmount + deliveryFee);
+
+      const created = await tx.order.create({
+        data: {
+          orderNumber,
+          userId: userId ?? null,
+          customerName: input.customerName,
+          customerEmail: input.customerEmail,
+          customerPhone: input.customerPhone,
+          fulfillmentType: input.fulfillmentType as FulfillmentType,
+          shippingAddress: input.shippingAddress ?? undefined,
+          status: OrderStatus.PENDING_PAYMENT,
+          subtotal,
+          deliveryFee,
+          discountAmount,
+          totalAmount,
+          couponId,
+          stockDeducted: false,
+          stockRestored: false,
+          items: { create: lineItems },
+          payment: {
+            create: {
+              method: PaymentMethod.UPI_QR,
+              status: PaymentStatus.PENDING_VERIFICATION,
+              amount: totalAmount,
+              upiReference: input.upiReference,
+              screenshotUrl: input.screenshotUrl || null,
+            },
+          },
+        },
+        include: { items: true, payment: true },
+      });
+
+      if (customizationIds.length > 0) {
+        await tx.customization.updateMany({
+          where: { id: { in: customizationIds } },
+          data: { orderId: created.id },
+        });
+      }
+
+      return {
+        id: created.id,
+        orderNumber: created.orderNumber,
+        userId: created.userId,
+        customerName: created.customerName,
+        customerEmail: created.customerEmail,
+        customerPhone: created.customerPhone,
+        fulfillmentType: created.fulfillmentType,
+        shippingAddress: (created.shippingAddress as Record<string, string>) || null,
+        status: created.status,
+        subtotal: Number(created.subtotal.toString()),
+        deliveryFee: Number(created.deliveryFee.toString()),
+        discountAmount: Number(created.discountAmount.toString()),
+        totalAmount: Number(created.totalAmount.toString()),
+        couponCode: couponCodeUsed,
+        cancellationReason: created.cancellationReason,
+        stockDeducted: created.stockDeducted,
+        stockRestored: created.stockRestored,
+        items: created.items.map((i) => ({
+          id: i.id,
+          productId: i.productId,
+          variantId: i.variantId,
+          customizationId: i.customizationId,
+          productName: i.productName,
+          variantLabel: i.variantLabel,
+          quantity: i.quantity,
+          unitPrice: Number(i.unitPrice.toString()),
+          totalPrice: Number(i.totalPrice.toString()),
+        })),
+        payment: created.payment
+          ? {
+              id: created.payment.id,
+              method: created.payment.method,
+              status: created.payment.status,
+              amount: Number(created.payment.amount.toString()),
+              upiReference: created.payment.upiReference,
+              screenshotUrl: created.payment.screenshotUrl,
+              verifiedAt: null,
+              verificationNotes: null,
+            }
+          : null,
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  return mutateLocalStore((db) => {
+    let subtotal = 0;
+    const lineItems: OrderRecord["items"] = [];
+    const linkedCustomizationIds: string[] = [];
+
+    for (const item of input.items) {
+      if (item.customizationId) {
+        const cust = db.customizations.find((c) => c.id === item.customizationId);
+        if (!cust) throw new Error("Custom cover design not found.");
+        const totalPrice = cust.unitPrice * item.quantity;
+        subtotal += totalPrice;
+        linkedCustomizationIds.push(cust.id);
+        lineItems.push({
+          id: `oi-${crypto.randomUUID().slice(0, 8)}`,
+          customizationId: cust.id,
+          productName: `Custom Cover — ${cust.mobileBrand} ${cust.mobileModel}`,
+          variantLabel: cust.coverType,
+          quantity: item.quantity,
+          unitPrice: cust.unitPrice,
+          totalPrice,
+        });
+      } else if (item.productId) {
+        const prod = db.products.find((p) => p.id === item.productId && p.isActive);
+        if (!prod) throw new Error("Product unavailable.");
+        if (prod.stockQuantity < item.quantity) {
+          throw new Error(`Insufficient stock for ${prod.name}. Only ${prod.stockQuantity} left.`);
+        }
+        const variant = item.variantId
+          ? prod.variants.find((v) => v.id === item.variantId)
+          : undefined;
+        const unitPrice = variant?.priceOverride ?? prod.sellingPrice;
+        const totalPrice = unitPrice * item.quantity;
+        subtotal += totalPrice;
+        lineItems.push({
+          id: `oi-${crypto.randomUUID().slice(0, 8)}`,
+          productId: prod.id,
+          variantId: variant?.id || null,
+          productName: prod.name,
+          variantLabel: variant?.name || null,
+          quantity: item.quantity,
+          unitPrice,
+          totalPrice,
+        });
+      }
+    }
+
+    if (lineItems.length === 0) {
+      throw new Error("No valid order items provided.");
+    }
+
+    let discountAmount = 0;
+    let couponCodeUsed: string | null = null;
+    if (input.couponCode) {
+      const cpn = db.coupons.find(
+        (c) => c.code === input.couponCode?.trim().toUpperCase() && c.isActive
+      );
+      if (cpn && subtotal >= cpn.minOrderValue) {
+        couponCodeUsed = cpn.code;
+        if (cpn.discountType === "PERCENT") {
+          const raw = (subtotal * cpn.discountValue) / 100;
+          discountAmount = Math.min(raw, cpn.maxDiscount ?? raw);
+        } else {
+          discountAmount = cpn.discountValue;
+        }
+        discountAmount = Math.min(discountAmount, subtotal);
+      }
+    }
+
+    const deliveryFee =
+      input.fulfillmentType === "STORE_PICKUP" || subtotal >= db.settings.freeDeliveryAbove
+        ? 0
+        : db.settings.standardDeliveryFee;
+
+    const totalAmount = Math.max(0, subtotal - discountAmount + deliveryFee);
+    const now = new Date().toISOString();
+    const orderId = `ord-${crypto.randomUUID().slice(0, 8)}`;
+
+    const order: OrderRecord = {
+      id: orderId,
+      orderNumber,
+      userId: userId ?? null,
+      customerName: input.customerName,
+      customerEmail: input.customerEmail,
+      customerPhone: input.customerPhone,
+      fulfillmentType: input.fulfillmentType,
+      shippingAddress: input.shippingAddress ?? null,
+      status: "PENDING_PAYMENT",
+      subtotal,
+      deliveryFee,
+      discountAmount,
+      totalAmount,
+      couponCode: couponCodeUsed,
+      stockDeducted: false,
+      stockRestored: false,
+      items: lineItems,
+      payment: {
+        id: `pay-${crypto.randomUUID().slice(0, 8)}`,
+        method: "UPI_QR",
+        status: "PENDING_VERIFICATION",
+        amount: totalAmount,
+        upiReference: input.upiReference,
+        screenshotUrl: input.screenshotUrl || null,
+        verifiedAt: null,
+        verificationNotes: null,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    for (const cid of linkedCustomizationIds) {
+      const cust = db.customizations.find((c) => c.id === cid);
+      if (cust) cust.orderId = orderId;
+    }
+
+    db.orders.unshift(order);
+    return order;
+  });
+}
+
+export async function requestOrderCancellation(
+  orderId: string,
+  userId: string,
+  reason: string
+): Promise<OrderRecord> {
+  if (await isDatabaseAvailable()) {
+    const existing = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!existing || existing.userId !== userId) {
+      throw new Error("Order not found.");
+    }
+    if (["SHIPPED", "DELIVERED", "CANCELLED"].includes(existing.status)) {
+      throw new Error("This order can no longer be cancelled.");
+    }
+    const updated = await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        status: OrderStatus.CANCELLATION_REQUESTED,
+        cancellationReason: reason,
+      },
+      include: { items: true, payment: true, coupon: true },
+    });
+    return {
+      ...updated,
+      shippingAddress: (updated.shippingAddress as Record<string, string>) || null,
+      subtotal: Number(updated.subtotal.toString()),
+      deliveryFee: Number(updated.deliveryFee.toString()),
+      discountAmount: Number(updated.discountAmount.toString()),
+      totalAmount: Number(updated.totalAmount.toString()),
+      couponCode: updated.coupon?.code || null,
+      items: updated.items.map((i) => ({
+        ...i,
+        unitPrice: Number(i.unitPrice.toString()),
+        totalPrice: Number(i.totalPrice.toString()),
+      })),
+      payment: updated.payment
+        ? {
+            id: updated.payment.id,
+            method: updated.payment.method,
+            status: updated.payment.status,
+            amount: Number(updated.payment.amount.toString()),
+            upiReference: updated.payment.upiReference,
+            screenshotUrl: updated.payment.screenshotUrl,
+            verifiedAt: updated.payment.verifiedAt?.toISOString() || null,
+            verificationNotes: updated.payment.verificationNotes,
+          }
+        : null,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  }
+
+  return mutateLocalStore((db) => {
+    const order = db.orders.find((o) => o.id === orderId && o.userId === userId);
+    if (!order) throw new Error("Order not found.");
+    if (["SHIPPED", "DELIVERED", "CANCELLED"].includes(order.status)) {
+      throw new Error("This order can no longer be cancelled.");
+    }
+    order.status = "CANCELLATION_REQUESTED";
+    order.cancellationReason = reason;
+    order.updatedAt = new Date().toISOString();
+    return order;
+  });
+}
+
+export async function verifyOrderPaymentAdmin(
+  orderId: string,
+  action: "VERIFY" | "REJECT",
+  notes: string,
+  adminId: string
+) {
+  if (await isDatabaseAvailable()) {
+    return prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: { items: true, payment: true },
+      });
+      if (!order || !order.payment) throw new Error("Order or payment record not found.");
+
+      if (action === "REJECT") {
+        await tx.payment.update({
+          where: { id: order.payment.id },
+          data: {
+            status: PaymentStatus.REJECTED,
+            verifiedById: adminId,
+            verifiedAt: new Date(),
+            verificationNotes: notes || "UPI reference mismatch",
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: adminId,
+            action: "PAYMENT_REJECTED",
+            entityType: "Order",
+            entityId: order.id,
+            details: { orderNumber: order.orderNumber, notes },
+          },
+        });
+        return { ok: true };
+      }
+
+      if (order.payment.status === PaymentStatus.VERIFIED) {
+        return { ok: true };
+      }
+
+      // Deduct inventory atomically on payment verification / order confirmation
+      if (!order.stockDeducted) {
+        for (const item of order.items) {
+          if (!item.productId) continue;
+          const inv = await tx.inventory.findUnique({
+            where: { productId: item.productId },
+          });
+          if (!inv || inv.stockQuantity < item.quantity) {
+            throw new Error(`Insufficient stock for ${item.productName} during confirmation.`);
+          }
+          const newBalance = inv.stockQuantity - item.quantity;
+          await tx.inventory.update({
+            where: { id: inv.id },
+            data: { stockQuantity: newBalance },
+          });
+          await tx.product.update({
+            where: { id: item.productId },
+            data: {
+              availabilityStatus: computeAvailability(newBalance, inv.lowStockThreshold),
+            },
+          });
+          await tx.inventoryTransaction.create({
+            data: {
+              inventoryId: inv.id,
+              type: InventoryTransactionType.ORDER_CONFIRMATION_DEDUCTION,
+              quantity: -item.quantity,
+              balanceAfter: newBalance,
+              reason: `Confirmed order ${order.orderNumber}`,
+              referenceId: order.id,
+              actorId: adminId,
+            },
+          });
+        }
+      }
+
+      await tx.payment.update({
+        where: { id: order.payment.id },
+        data: {
+          status: PaymentStatus.VERIFIED,
+          verifiedById: adminId,
+          verifiedAt: new Date(),
+          verificationNotes: notes || "UPI UTR verified by admin",
+        },
+      });
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: OrderStatus.CONFIRMED,
+          stockDeducted: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: "PAYMENT_VERIFIED_AND_ORDER_CONFIRMED",
+          entityType: "Order",
+          entityId: order.id,
+          details: { orderNumber: order.orderNumber, notes },
+        },
+      });
+
+      return { ok: true };
+    });
+  }
+
+  return mutateLocalStore((db) => {
+    const order = db.orders.find((o) => o.id === orderId);
+    if (!order || !order.payment) throw new Error("Order not found.");
+    const now = new Date().toISOString();
+
+    if (action === "REJECT") {
+      order.payment.status = "REJECTED";
+      order.payment.verifiedAt = now;
+      order.payment.verificationNotes = notes || "UPI reference could not be verified";
+      order.updatedAt = now;
+      db.auditLogs.unshift({
+        id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+        actorId: adminId,
+        action: "PAYMENT_REJECTED",
+        entityType: "Order",
+        entityId: order.id,
+        details: { orderNumber: order.orderNumber, notes },
+        createdAt: now,
+      });
+      return { ok: true };
+    }
+
+    if (order.payment.status === "VERIFIED") return { ok: true };
+
+    if (!order.stockDeducted) {
+      for (const item of order.items) {
+        if (!item.productId) continue;
+        const prod = db.products.find((p) => p.id === item.productId);
+        if (!prod || prod.stockQuantity < item.quantity) {
+          throw new Error(`Insufficient stock for ${item.productName}.`);
+        }
+        prod.stockQuantity -= item.quantity;
+        prod.availabilityStatus = computeAvailability(
+          prod.stockQuantity,
+          prod.lowStockThreshold
+        );
+        db.inventoryTransactions.unshift({
+          id: `inv-${crypto.randomUUID().slice(0, 8)}`,
+          productId: prod.id,
+          productName: prod.name,
+          type: "ORDER_CONFIRMATION_DEDUCTION",
+          quantity: -item.quantity,
+          balanceAfter: prod.stockQuantity,
+          reason: `Confirmed order ${order.orderNumber}`,
+          referenceId: order.id,
+          createdAt: now,
+        });
+      }
+      order.stockDeducted = true;
+    }
+
+    order.payment.status = "VERIFIED";
+    order.payment.verifiedAt = now;
+    order.payment.verificationNotes = notes || "Verified by admin";
+    order.status = "CONFIRMED";
+    order.updatedAt = now;
+
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: "PAYMENT_VERIFIED_AND_ORDER_CONFIRMED",
+      entityType: "Order",
+      entityId: order.id,
+      details: { orderNumber: order.orderNumber, notes },
+      createdAt: now,
+    });
+    return { ok: true };
+  });
+}
+
+export async function updateOrderStatusAdmin(
+  orderId: string,
+  status: OrderRecord["status"],
+  adminId: string
+) {
+  if (await isDatabaseAvailable()) {
+    return prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: { items: true },
+      });
+      if (!order) throw new Error("Order not found.");
+
+      let stockRestored = order.stockRestored;
+      if (status === "CANCELLED" && order.stockDeducted && !order.stockRestored) {
+        for (const item of order.items) {
+          if (!item.productId) continue;
+          const inv = await tx.inventory.findUnique({
+            where: { productId: item.productId },
+          });
+          if (inv) {
+            const newBalance = inv.stockQuantity + item.quantity;
+            await tx.inventory.update({
+              where: { id: inv.id },
+              data: { stockQuantity: newBalance },
+            });
+            await tx.product.update({
+              where: { id: item.productId },
+              data: {
+                availabilityStatus: computeAvailability(newBalance, inv.lowStockThreshold),
+              },
+            });
+            await tx.inventoryTransaction.create({
+              data: {
+                inventoryId: inv.id,
+                type: InventoryTransactionType.CANCELLATION_RESTORATION,
+                quantity: item.quantity,
+                balanceAfter: newBalance,
+                reason: `Restored from cancelled order ${order.orderNumber}`,
+                referenceId: order.id,
+                actorId: adminId,
+              },
+            });
+          }
+        }
+        stockRestored = true;
+      }
+
+      await tx.order.update({
+        where: { id: orderId },
+        data: { status: status as OrderStatus, stockRestored },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: `ORDER_STATUS_${status}`,
+          entityType: "Order",
+          entityId: order.id,
+          details: { orderNumber: order.orderNumber, stockRestored },
+        },
+      });
+      return { ok: true };
+    });
+  }
+
+  return mutateLocalStore((db) => {
+    const order = db.orders.find((o) => o.id === orderId);
+    if (!order) throw new Error("Order not found.");
+    const now = new Date().toISOString();
+
+    if (status === "CANCELLED" && order.stockDeducted && !order.stockRestored) {
+      for (const item of order.items) {
+        if (!item.productId) continue;
+        const prod = db.products.find((p) => p.id === item.productId);
+        if (prod) {
+          prod.stockQuantity += item.quantity;
+          prod.availabilityStatus = computeAvailability(
+            prod.stockQuantity,
+            prod.lowStockThreshold
+          );
+          db.inventoryTransactions.unshift({
+            id: `inv-${crypto.randomUUID().slice(0, 8)}`,
+            productId: prod.id,
+            productName: prod.name,
+            type: "CANCELLATION_RESTORATION",
+            quantity: item.quantity,
+            balanceAfter: prod.stockQuantity,
+            reason: `Restored from cancelled order ${order.orderNumber}`,
+            referenceId: order.id,
+            createdAt: now,
+          });
+        }
+      }
+      order.stockRestored = true;
+    }
+
+    order.status = status;
+    order.updatedAt = now;
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: `ORDER_STATUS_${status}`,
+      entityType: "Order",
+      entityId: order.id,
+      details: { orderNumber: order.orderNumber },
+      createdAt: now,
+    });
+    return { ok: true };
+  });
+}
+
+export async function adjustInventoryAdmin(
+  input: {
+    productId: string;
+    delta: number;
+    reason: string;
+    lowStockThreshold?: number;
+  },
+  adminId: string
+) {
+  if (await isDatabaseAvailable()) {
+    return prisma.$transaction(async (tx) => {
+      const inv = await tx.inventory.findUnique({
+        where: { productId: input.productId },
+      });
+      if (!inv) throw new Error("Inventory record not found.");
+      const newBalance = inv.stockQuantity + input.delta;
+      if (newBalance < 0) {
+        throw new Error("Stock cannot become negative.");
+      }
+      const threshold = input.lowStockThreshold ?? inv.lowStockThreshold;
+      await tx.inventory.update({
+        where: { id: inv.id },
+        data: { stockQuantity: newBalance, lowStockThreshold: threshold },
+      });
+      await tx.product.update({
+        where: { id: input.productId },
+        data: { availabilityStatus: computeAvailability(newBalance, threshold) },
+      });
+      await tx.inventoryTransaction.create({
+        data: {
+          inventoryId: inv.id,
+          type: InventoryTransactionType.MANUAL_ADJUSTMENT,
+          quantity: input.delta,
+          balanceAfter: newBalance,
+          reason: input.reason,
+          actorId: adminId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: "INVENTORY_ADJUSTMENT",
+          entityType: "Product",
+          entityId: input.productId,
+          details: { delta: input.delta, balanceAfter: newBalance, reason: input.reason },
+        },
+      });
+      return { stockQuantity: newBalance };
+    });
+  }
+
+  return mutateLocalStore((db) => {
+    const prod = db.products.find((p) => p.id === input.productId);
+    if (!prod) throw new Error("Product not found.");
+    const newBalance = prod.stockQuantity + input.delta;
+    if (newBalance < 0) throw new Error("Stock cannot become negative.");
+    prod.stockQuantity = newBalance;
+    if (typeof input.lowStockThreshold === "number") {
+      prod.lowStockThreshold = input.lowStockThreshold;
+    }
+    prod.availabilityStatus = computeAvailability(newBalance, prod.lowStockThreshold);
+    const now = new Date().toISOString();
+    db.inventoryTransactions.unshift({
+      id: `inv-${crypto.randomUUID().slice(0, 8)}`,
+      productId: prod.id,
+      productName: prod.name,
+      type: "MANUAL_ADJUSTMENT",
+      quantity: input.delta,
+      balanceAfter: newBalance,
+      reason: input.reason,
+      createdAt: now,
+    });
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: "INVENTORY_ADJUSTMENT",
+      entityType: "Product",
+      entityId: prod.id,
+      details: { delta: input.delta, balanceAfter: newBalance, reason: input.reason },
+      createdAt: now,
+    });
+    return { stockQuantity: newBalance };
+  });
+}
+
+export async function bookRepair(
+  input: {
+    customerName: string;
+    customerPhone: string;
+    customerEmail?: string;
+    mobileBrand: string;
+    deviceModel: string;
+    repairCategory: RepairBookingRecord["repairCategory"];
+    issueDescription: string;
+    preferredDate: string;
+    imageUrls: string[];
+  },
+  userId?: string
+): Promise<RepairBookingRecord> {
+  const referenceNumber = `REP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  if (await isDatabaseAvailable()) {
+    const created = await prisma.repairBooking.create({
+      data: {
+        referenceNumber,
+        userId: userId ?? null,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        customerEmail: input.customerEmail || null,
+        mobileBrand: input.mobileBrand,
+        deviceModel: input.deviceModel,
+        repairCategory: input.repairCategory as RepairCategory,
+        issueDescription: input.issueDescription,
+        imageUrls: input.imageUrls,
+        preferredDate: new Date(input.preferredDate),
+        status: RepairStatus.BOOKING_RECEIVED,
+        statusHistory: {
+          create: {
+            status: RepairStatus.BOOKING_RECEIVED,
+            note: "Booking submitted online",
+          },
+        },
+      },
+      include: { statusHistory: { orderBy: { createdAt: "asc" } } },
+    });
+
+    return {
+      id: created.id,
+      referenceNumber: created.referenceNumber,
+      userId: created.userId,
+      customerName: created.customerName,
+      customerPhone: created.customerPhone,
+      customerEmail: created.customerEmail,
+      mobileBrand: created.mobileBrand,
+      deviceModel: created.deviceModel,
+      repairCategory: created.repairCategory,
+      issueDescription: created.issueDescription,
+      imageUrls: (created.imageUrls as string[]) || [],
+      preferredDate: created.preferredDate.toISOString().split("T")[0],
+      status: created.status,
+      diagnosisNotes: created.diagnosisNotes,
+      estimatedCost: null,
+      finalCost: null,
+      customerApproved: created.customerApproved,
+      statusHistory: created.statusHistory.map((h) => ({
+        id: h.id,
+        status: h.status,
+        note: h.note,
+        createdAt: h.createdAt.toISOString(),
+      })),
+      createdAt: created.createdAt.toISOString(),
+      updatedAt: created.updatedAt.toISOString(),
+    };
+  }
+
+  return mutateLocalStore((db) => {
+    const now = new Date().toISOString();
+    const record: RepairBookingRecord = {
+      id: `rep-${crypto.randomUUID().slice(0, 8)}`,
+      referenceNumber,
+      userId: userId ?? null,
+      customerName: input.customerName,
+      customerPhone: input.customerPhone,
+      customerEmail: input.customerEmail || null,
+      mobileBrand: input.mobileBrand,
+      deviceModel: input.deviceModel,
+      repairCategory: input.repairCategory,
+      issueDescription: input.issueDescription,
+      imageUrls: input.imageUrls,
+      preferredDate: input.preferredDate,
+      status: "BOOKING_RECEIVED",
+      diagnosisNotes: null,
+      estimatedCost: null,
+      finalCost: null,
+      customerApproved: false,
+      statusHistory: [
+        {
+          id: `rh-${crypto.randomUUID().slice(0, 6)}`,
+          status: "BOOKING_RECEIVED",
+          note: "Booking submitted online",
+          createdAt: now,
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.repairs.unshift(record);
+    return record;
+  });
+}
+
+export async function lookupRepairTracking(query: string): Promise<RepairBookingRecord | null> {
+  const q = query.trim().toUpperCase();
+  if (!q) return null;
+
+  if (await isDatabaseAvailable()) {
+    const row = await prisma.repairBooking.findFirst({
+      where: {
+        OR: [
+          { referenceNumber: { equals: q, mode: "insensitive" } },
+          { customerPhone: { contains: query.trim() } },
+        ],
+      },
+      include: { statusHistory: { orderBy: { createdAt: "asc" } } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      referenceNumber: row.referenceNumber,
+      userId: row.userId,
+      customerName: row.customerName,
+      customerPhone: row.customerPhone,
+      customerEmail: row.customerEmail,
+      mobileBrand: row.mobileBrand,
+      deviceModel: row.deviceModel,
+      repairCategory: row.repairCategory,
+      issueDescription: row.issueDescription,
+      imageUrls: (row.imageUrls as string[]) || [],
+      preferredDate: row.preferredDate.toISOString().split("T")[0],
+      status: row.status,
+      diagnosisNotes: row.diagnosisNotes,
+      estimatedCost: row.estimatedCost ? Number(row.estimatedCost.toString()) : null,
+      finalCost: row.finalCost ? Number(row.finalCost.toString()) : null,
+      customerApproved: row.customerApproved,
+      statusHistory: row.statusHistory.map((h) => ({
+        id: h.id,
+        status: h.status,
+        note: h.note,
+        createdAt: h.createdAt.toISOString(),
+      })),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  const db = await readLocalStore();
+  return (
+    db.repairs.find(
+      (r) =>
+        r.referenceNumber.toUpperCase() === q ||
+        r.customerPhone.replace(/\s+/g, "").includes(query.trim().replace(/\s+/g, ""))
+    ) ?? null
+  );
+}
+
+export async function updateRepairAdmin(
+  repairId: string,
+  input: {
+    status: RepairBookingRecord["status"];
+    diagnosisNotes?: string;
+    estimatedCost?: number | null;
+    finalCost?: number | null;
+    note?: string;
+  },
+  adminId: string
+) {
+  if (await isDatabaseAvailable()) {
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.repairBooking.update({
+        where: { id: repairId },
+        data: {
+          status: input.status as RepairStatus,
+          diagnosisNotes: input.diagnosisNotes,
+          estimatedCost: input.estimatedCost ?? undefined,
+          finalCost: input.finalCost ?? undefined,
+          statusHistory: {
+            create: {
+              status: input.status as RepairStatus,
+              note: input.note || `Updated to ${input.status.replace(/_/g, " ")}`,
+              updatedById: adminId,
+            },
+          },
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: "REPAIR_UPDATED",
+          entityType: "RepairBooking",
+          entityId: repairId,
+          details: { status: input.status, estimatedCost: input.estimatedCost },
+        },
+      });
+      return updated;
+    });
+  }
+
+  return mutateLocalStore((db) => {
+    const repair = db.repairs.find((r) => r.id === repairId);
+    if (!repair) throw new Error("Repair booking not found.");
+    const now = new Date().toISOString();
+    repair.status = input.status;
+    if (typeof input.diagnosisNotes === "string") {
+      repair.diagnosisNotes = input.diagnosisNotes;
+    }
+    if (input.estimatedCost !== undefined) {
+      repair.estimatedCost = input.estimatedCost;
+    }
+    if (input.finalCost !== undefined) {
+      repair.finalCost = input.finalCost;
+    }
+    repair.statusHistory.push({
+      id: `rh-${crypto.randomUUID().slice(0, 6)}`,
+      status: input.status,
+      note: input.note || `Updated to ${input.status.replace(/_/g, " ")}`,
+      createdAt: now,
+    });
+    repair.updatedAt = now;
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: "REPAIR_UPDATED",
+      entityType: "RepairBooking",
+      entityId: repairId,
+      details: { status: input.status, estimatedCost: input.estimatedCost },
+      createdAt: now,
+    });
+    return repair;
+  });
+}
+
+export async function updateCustomizationAdmin(
+  customizationId: string,
+  status: CustomizationRecord["status"],
+  adminId: string
+) {
+  if (await isDatabaseAvailable()) {
+    await prisma.$transaction(async (tx) => {
+      await tx.customization.update({
+        where: { id: customizationId },
+        data: { status: status as CustomizationStatus },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: "CUSTOMIZATION_STATUS_UPDATED",
+          entityType: "Customization",
+          entityId: customizationId,
+          details: { status },
+        },
+      });
+    });
+    return { ok: true };
+  }
+
+  return mutateLocalStore((db) => {
+    const item = db.customizations.find((c) => c.id === customizationId);
+    if (!item) throw new Error("Customization not found.");
+    const now = new Date().toISOString();
+    item.status = status;
+    item.updatedAt = now;
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: "CUSTOMIZATION_STATUS_UPDATED",
+      entityType: "Customization",
+      entityId: customizationId,
+      details: { status },
+      createdAt: now,
+    });
+    return { ok: true };
+  });
+}
+
+export async function createCategoryAdmin(
+  input: { name: string; description?: string; iconName?: string },
+  adminId: string
+): Promise<CategoryRecord> {
+  const slug = slugify(input.name);
+  if (await isDatabaseAvailable()) {
+    const count = await prisma.category.count();
+    const created = await prisma.category.create({
+      data: {
+        name: input.name,
+        slug,
+        description: input.description || "",
+        iconName: input.iconName || "Laptops",
+        sortOrder: count + 1,
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: adminId,
+        action: "CATEGORY_CREATED",
+        entityType: "Category",
+        entityId: created.id,
+        details: { name: created.name },
+      },
+    });
+    return {
+      id: created.id,
+      name: created.name,
+      slug: created.slug,
+      description: created.description || "",
+      iconName: created.iconName,
+      sortOrder: created.sortOrder,
+      isActive: created.isActive,
+    };
+  }
+
+  return mutateLocalStore((db) => {
+    if (db.categories.some((c) => c.slug === slug)) {
+      throw new Error("Category already exists.");
+    }
+    const created: CategoryRecord = {
+      id: `cat-${crypto.randomUUID().slice(0, 6)}`,
+      name: input.name,
+      slug,
+      description: input.description || "",
+      iconName: input.iconName || "Laptops",
+      sortOrder: db.categories.length + 1,
+      isActive: true,
+    };
+    db.categories.push(created);
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: "CATEGORY_CREATED",
+      entityType: "Category",
+      entityId: created.id,
+      details: { name: created.name },
+      createdAt: new Date().toISOString(),
+    });
+    return created;
+  });
+}
+
+export async function createProductAdmin(
+  input: {
+    name: string;
+    model: string;
+    brand: string;
+    categorySlug: string;
+    description: string;
+    sellingPrice: number;
+    originalPrice?: number | null;
+    warrantyInfo: string;
+    stockQuantity: number;
+    imageUrl: string;
+    specifications: Record<string, string>;
+    isFeatured?: boolean;
+    isTrending?: boolean;
+  },
+  adminId: string
+): Promise<ProductRecord> {
+  const baseSlug = slugify(`${input.name}-${input.model}`);
+  const slug = `${baseSlug}-${crypto.randomUUID().slice(0, 4)}`;
+
+  if (await isDatabaseAvailable()) {
+    const category = await prisma.category.findUnique({
+      where: { slug: input.categorySlug },
+    });
+    if (!category) throw new Error("Selected category not found.");
+
+    const brandSlug = slugify(input.brand);
+    const brand = await prisma.brand.upsert({
+      where: { slug: brandSlug },
+      update: {},
+      create: { name: input.brand, slug: brandSlug },
+    });
+
+    const created = await prisma.product.create({
+      data: {
+        name: input.name,
+        slug,
+        model: input.model,
+        description: input.description,
+        specifications: input.specifications,
+        sellingPrice: input.sellingPrice,
+        originalPrice: input.originalPrice ?? null,
+        warrantyInfo: input.warrantyInfo,
+        availabilityStatus: computeAvailability(input.stockQuantity, 5),
+        isFeatured: Boolean(input.isFeatured),
+        isTrending: Boolean(input.isTrending),
+        categoryId: category.id,
+        brandId: brand.id,
+        images: { create: [{ url: input.imageUrl, altText: input.name, sortOrder: 0 }] },
+        variants: {
+          create: [
+            {
+              sku: `SKU-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
+              name: "Standard",
+              stockQuantity: input.stockQuantity,
+            },
+          ],
+        },
+        inventory: {
+          create: {
+            stockQuantity: input.stockQuantity,
+            lowStockThreshold: 5,
+            transactions: {
+              create: {
+                type: InventoryTransactionType.STOCK_IN,
+                quantity: input.stockQuantity,
+                balanceAfter: input.stockQuantity,
+                reason: "New product added by admin",
+                actorId: adminId,
+              },
+            },
+          },
+        },
+      },
+      include: {
+        brand: true,
+        category: true,
+        images: true,
+        variants: true,
+        inventory: true,
+        reviews: true,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: adminId,
+        action: "PRODUCT_CREATED",
+        entityType: "Product",
+        entityId: created.id,
+        details: { name: created.name },
+      },
+    });
+
+    return mapPrismaProduct(created);
+  }
+
+  return mutateLocalStore((db) => {
+    const category = db.categories.find((c) => c.slug === input.categorySlug);
+    if (!category) throw new Error("Selected category not found.");
+    const now = new Date().toISOString();
+    const id = `prod-${crypto.randomUUID().slice(0, 8)}`;
+    const product: ProductRecord = {
+      id,
+      name: input.name,
+      slug,
+      model: input.model,
+      brand: input.brand,
+      brandSlug: slugify(input.brand),
+      category: category.name,
+      categorySlug: category.slug,
+      description: input.description,
+      specifications: input.specifications,
+      sellingPrice: input.sellingPrice,
+      originalPrice: input.originalPrice ?? null,
+      warrantyInfo: input.warrantyInfo,
+      availabilityStatus: computeAvailability(input.stockQuantity, 5),
+      stockQuantity: input.stockQuantity,
+      lowStockThreshold: 5,
+      isFeatured: Boolean(input.isFeatured),
+      isTrending: Boolean(input.isTrending),
+      isActive: true,
+      images: [{ id: `img-${crypto.randomUUID().slice(0, 6)}`, url: input.imageUrl, altText: input.name }],
+      variants: [
+        {
+          id: `var-${crypto.randomUUID().slice(0, 6)}`,
+          sku: `SKU-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
+          name: "Standard",
+          stockQuantity: input.stockQuantity,
+        },
+      ],
+      reviews: [],
+      rating: 4.8,
+    };
+    db.products.unshift(product);
+    db.inventoryTransactions.unshift({
+      id: `inv-${crypto.randomUUID().slice(0, 8)}`,
+      productId: id,
+      productName: product.name,
+      type: "STOCK_IN",
+      quantity: input.stockQuantity,
+      balanceAfter: input.stockQuantity,
+      reason: "New product added by admin",
+      createdAt: now,
+    });
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: "PRODUCT_CREATED",
+      entityType: "Product",
+      entityId: id,
+      details: { name: product.name },
+      createdAt: now,
+    });
+    return product;
+  });
+}
+
+export async function deleteProductAdmin(productId: string, adminId: string) {
+  if (await isDatabaseAvailable()) {
+    await prisma.product.update({
+      where: { id: productId },
+      data: { isActive: false },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: adminId,
+        action: "PRODUCT_ARCHIVED",
+        entityType: "Product",
+        entityId: productId,
+      },
+    });
+    return { ok: true };
+  }
+
+  return mutateLocalStore((db) => {
+    const prod = db.products.find((p) => p.id === productId);
+    if (!prod) throw new Error("Product not found.");
+    prod.isActive = false;
+    db.auditLogs.unshift({
+      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
+      actorId: adminId,
+      action: "PRODUCT_ARCHIVED",
+      entityType: "Product",
+      entityId: productId,
+      details: { name: prod.name },
+      createdAt: new Date().toISOString(),
+    });
+    return { ok: true };
+  });
+}
+
+export async function getAdminFullState(): Promise<{
+  kpis: {
+    totalOrders: number;
+    totalSales: number;
+    pendingOrders: number;
+    completedOrders: number;
+    totalCustomers: number;
+    lowStockProducts: number;
+    pendingRepairs: number;
+    pendingCustomizations: number;
+  };
+  products: ProductRecord[];
+  categories: CategoryRecord[];
+  orders: OrderRecord[];
+  repairs: RepairBookingRecord[];
+  customizations: CustomizationRecord[];
+  customers: (UserSummaryRecord & { orderCount: number; repairCount: number; totalSpent: number })[];
+  inventoryTransactions: InventoryTransactionRecord[];
+  auditLogs: AuditLogRecord[];
+}> {
+  if (await isDatabaseAvailable()) {
+    const [products, categories, orders, repairs, customizations, users, invTx, auditLogs] =
+      await Promise.all([
+        listProducts({ includeInactive: false }),
+        getCategories(),
+        prisma.order.findMany({
+          include: { items: true, payment: true, coupon: true },
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.repairBooking.findMany({
+          include: { statusHistory: { orderBy: { createdAt: "asc" } } },
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.customization.findMany({
+          include: { images: true },
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.user.findMany({
+          include: { role: true },
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.inventoryTransaction.findMany({
+          include: { inventory: { include: { product: true } } },
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        }),
+        prisma.auditLog.findMany({
+          include: { actor: true },
+          orderBy: { createdAt: "desc" },
+          take: 40,
+        }),
+      ]);
+
+    const mappedOrders: OrderRecord[] = orders.map((o) => ({
+      id: o.id,
+      orderNumber: o.orderNumber,
+      userId: o.userId,
+      customerName: o.customerName,
+      customerEmail: o.customerEmail,
+      customerPhone: o.customerPhone,
+      fulfillmentType: o.fulfillmentType,
+      shippingAddress: (o.shippingAddress as Record<string, string>) || null,
+      status: o.status,
+      subtotal: Number(o.subtotal.toString()),
+      deliveryFee: Number(o.deliveryFee.toString()),
+      discountAmount: Number(o.discountAmount.toString()),
+      totalAmount: Number(o.totalAmount.toString()),
+      couponCode: o.coupon?.code || null,
+      cancellationReason: o.cancellationReason,
+      stockDeducted: o.stockDeducted,
+      stockRestored: o.stockRestored,
+      items: o.items.map((i) => ({
+        id: i.id,
+        productId: i.productId,
+        variantId: i.variantId,
+        customizationId: i.customizationId,
+        productName: i.productName,
+        variantLabel: i.variantLabel,
+        quantity: i.quantity,
+        unitPrice: Number(i.unitPrice.toString()),
+        totalPrice: Number(i.totalPrice.toString()),
+      })),
+      payment: o.payment
+        ? {
+            id: o.payment.id,
+            method: o.payment.method,
+            status: o.payment.status,
+            amount: Number(o.payment.amount.toString()),
+            upiReference: o.payment.upiReference,
+            screenshotUrl: o.payment.screenshotUrl,
+            verifiedAt: o.payment.verifiedAt?.toISOString() || null,
+            verificationNotes: o.payment.verificationNotes,
+          }
+        : null,
+      createdAt: o.createdAt.toISOString(),
+      updatedAt: o.updatedAt.toISOString(),
+    }));
+
+    const mappedRepairs: RepairBookingRecord[] = repairs.map((r) => ({
+      id: r.id,
+      referenceNumber: r.referenceNumber,
+      userId: r.userId,
+      customerName: r.customerName,
+      customerPhone: r.customerPhone,
+      customerEmail: r.customerEmail,
+      mobileBrand: r.mobileBrand,
+      deviceModel: r.deviceModel,
+      repairCategory: r.repairCategory,
+      issueDescription: r.issueDescription,
+      imageUrls: (r.imageUrls as string[]) || [],
+      preferredDate: r.preferredDate.toISOString().split("T")[0],
+      status: r.status,
+      diagnosisNotes: r.diagnosisNotes,
+      estimatedCost: r.estimatedCost ? Number(r.estimatedCost.toString()) : null,
+      finalCost: r.finalCost ? Number(r.finalCost.toString()) : null,
+      customerApproved: r.customerApproved,
+      statusHistory: r.statusHistory.map((h) => ({
+        id: h.id,
+        status: h.status,
+        note: h.note,
+        createdAt: h.createdAt.toISOString(),
+      })),
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+
+    const mappedCustomizations: CustomizationRecord[] = customizations.map((c) => ({
+      id: c.id,
+      userId: c.userId,
+      orderId: c.orderId,
+      mobileBrand: c.mobileBrand,
+      mobileModel: c.mobileModel,
+      coverType: c.coverType,
+      templateName: c.templateName,
+      backgroundHex: c.backgroundHex,
+      customText: c.customText,
+      textColorHex: c.textColorHex,
+      transformState: (c.transformState as CustomizationRecord["transformState"]) || {
+        x: 0,
+        y: 0,
+        scale: 1,
+        rotation: 0,
+      },
+      instructions: c.instructions,
+      unitPrice: Number(c.unitPrice.toString()),
+      status: c.status,
+      originalImageUrl: c.images[0]?.originalUrl || null,
+      previewUrl: c.images[0]?.previewUrl || null,
+      createdAt: c.createdAt.toISOString(),
+      updatedAt: c.updatedAt.toISOString(),
+    }));
+
+    const customerUsers = users.filter((u) => u.role.name === "CUSTOMER");
+    const customers = customerUsers.map((u) => {
+      const userOrders = mappedOrders.filter((o) => o.userId === u.id);
+      const userRepairs = mappedRepairs.filter((r) => r.userId === u.id);
+      return {
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        phone: u.phone,
+        role: u.role.name as "CUSTOMER" | "ADMIN",
+        isActive: u.isActive,
+        createdAt: u.createdAt.toISOString(),
+        orderCount: userOrders.length,
+        repairCount: userRepairs.length,
+        totalSpent: userOrders
+          .filter((o) => o.status !== "CANCELLED")
+          .reduce((sum, o) => sum + o.totalAmount, 0),
+      };
+    });
+
+    return {
+      kpis: {
+        totalOrders: mappedOrders.length,
+        totalSales: mappedOrders
+          .filter((o) => o.status !== "CANCELLED")
+          .reduce((sum, o) => sum + o.totalAmount, 0),
+        pendingOrders: mappedOrders.filter((o) =>
+          ["PENDING_PAYMENT", "CONFIRMED", "PROCESSING", "PACKED"].includes(o.status)
+        ).length,
+        completedOrders: mappedOrders.filter((o) => o.status === "DELIVERED").length,
+        totalCustomers: customerUsers.length,
+        lowStockProducts: products.filter((p) => p.stockQuantity <= p.lowStockThreshold).length,
+        pendingRepairs: mappedRepairs.filter(
+          (r) => !["COMPLETED", "CANCELLED"].includes(r.status)
+        ).length,
+        pendingCustomizations: mappedCustomizations.filter(
+          (c) => !["DELIVERED", "CANCELLED"].includes(c.status)
+        ).length,
+      },
+      products,
+      categories,
+      orders: mappedOrders,
+      repairs: mappedRepairs,
+      customizations: mappedCustomizations,
+      customers,
+      inventoryTransactions: invTx.map((t) => ({
+        id: t.id,
+        productId: t.inventory.productId,
+        productName: t.inventory.product.name,
+        type: t.type,
+        quantity: t.quantity,
+        balanceAfter: t.balanceAfter,
+        reason: t.reason,
+        referenceId: t.referenceId,
+        createdAt: t.createdAt.toISOString(),
+      })),
+      auditLogs: auditLogs.map((a) => ({
+        id: a.id,
+        actorId: a.actorId,
+        actorEmail: a.actor?.email || null,
+        action: a.action,
+        entityType: a.entityType,
+        entityId: a.entityId,
+        details: (a.details as Record<string, unknown>) || null,
+        createdAt: a.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  const db = await readLocalStore();
+  const activeProducts = db.products.filter((p) => p.isActive);
+  const customerUsers = db.users.filter((u) => u.role === "CUSTOMER");
+
+  return {
+    kpis: {
+      totalOrders: db.orders.length,
+      totalSales: db.orders
+        .filter((o) => o.status !== "CANCELLED")
+        .reduce((sum, o) => sum + o.totalAmount, 0),
+      pendingOrders: db.orders.filter((o) =>
+        ["PENDING_PAYMENT", "CONFIRMED", "PROCESSING", "PACKED"].includes(o.status)
+      ).length,
+      completedOrders: db.orders.filter((o) => o.status === "DELIVERED").length,
+      totalCustomers: customerUsers.length,
+      lowStockProducts: activeProducts.filter(
+        (p) => p.stockQuantity <= p.lowStockThreshold
+      ).length,
+      pendingRepairs: db.repairs.filter(
+        (r) => !["COMPLETED", "CANCELLED"].includes(r.status)
+      ).length,
+      pendingCustomizations: db.customizations.filter(
+        (c) => !["DELIVERED", "CANCELLED"].includes(c.status)
+      ).length,
+    },
+    products: activeProducts,
+    categories: db.categories.filter((c) => c.isActive),
+    orders: db.orders,
+    repairs: db.repairs,
+    customizations: db.customizations,
+    customers: customerUsers.map((u) => {
+      const userOrders = db.orders.filter((o) => o.userId === u.id);
+      const userRepairs = db.repairs.filter((r) => r.userId === u.id);
+      return {
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        phone: u.phone,
+        role: u.role,
+        isActive: u.isActive,
+        createdAt: u.createdAt,
+        orderCount: userOrders.length,
+        repairCount: userRepairs.length,
+        totalSpent: userOrders
+          .filter((o) => o.status !== "CANCELLED")
+          .reduce((sum, o) => sum + o.totalAmount, 0),
+      };
+    }),
+    inventoryTransactions: db.inventoryTransactions.slice(0, 50),
+    auditLogs: db.auditLogs.slice(0, 40),
+  };
+}

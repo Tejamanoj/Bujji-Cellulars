@@ -1,0 +1,169 @@
+import Image from "next/image";
+import Link from "next/link";
+import {
+  Mail,
+  MapPin,
+  Phone,
+} from "lucide-react";
+
+const SHOP_LINKS = [
+  { label: "Smartphones", href: "/shop?category=smartphones" },
+  { label: "Mobile Accessories", href: "/shop?category=mobile-accessories" },
+  { label: "Back Covers & Glass", href: "/shop?category=back-covers" },
+  { label: "Inverters & Batteries", href: "/shop?category=inverters" },
+  { label: "Smart TVs & Fridges", href: "/shop?category=televisions" },
+];
+
+const SERVICE_LINKS = [
+  { label: "Book Mobile Repair", href: "/repairs" },
+  { label: "Track Repair Status", href: "/repairs#track" },
+  { label: "My Orders", href: "/account" },
+  { label: "Admin Portal", href: "/admin/dashboard" },
+];
+
+export function Footer() {
+  return (
+    <footer className="border-t border-[#E5E7EB] bg-[#F4F6FA]">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
+          {/* Brand Column */}
+          <div className="space-y-4">
+            <Link href="/" className="inline-flex items-center gap-2.5">
+              <div className="relative h-10 w-10 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-xs">
+                <Image
+                  src="/images/bujji-logo.jpg"
+                  alt="Bujji Cellulars Logo"
+                  fill
+                  sizes="40px"
+                  className="object-contain p-0.5"
+                />
+              </div>
+              <span className="text-lg font-bold tracking-tight text-[#111827]">
+                Bujji <span className="text-[#2563EB]">Cellulars</span>
+              </span>
+            </Link>
+            <p className="text-sm leading-relaxed text-[#64748B]">
+              Your trusted retail &amp; digital destination for genuine smartphones,
+              accessories, expert device repairs, and home electronics.
+            </p>
+            <div className="flex items-center gap-2.5 pt-1">
+              <a
+                href="https://instagram.com"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Instagram"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                  <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                  <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+                </svg>
+              </a>
+              <a
+                href="https://facebook.com"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Facebook"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                  <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+                </svg>
+              </a>
+              <a
+                href="https://youtube.com"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="YouTube"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                  <path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17" />
+                  <path d="m10 15 5-3-5-3v6Z" />
+                </svg>
+              </a>
+            </div>
+          </div>
+
+          {/* Shop Links */}
+          <div>
+            <h3 className="mb-4 text-sm font-semibold text-[#111827]">
+              Shop Categories
+            </h3>
+            <ul className="space-y-2.5">
+              {SHOP_LINKS.map((link) => (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    className="text-sm text-[#64748B] transition-colors hover:text-[#2563EB]"
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Services & Account */}
+          <div>
+            <h3 className="mb-4 text-sm font-semibold text-[#111827]">
+              Services &amp; Support
+            </h3>
+            <ul className="space-y-2.5">
+              {SERVICE_LINKS.map((link) => (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    className="text-sm text-[#64748B] transition-colors hover:text-[#2563EB]"
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Contact Details */}
+          <div>
+            <h3 className="mb-4 text-sm font-semibold text-[#111827]">
+              Visit &amp; Contact
+            </h3>
+            <ul className="space-y-3 text-sm text-[#64748B]">
+              <li className="flex items-start gap-2.5">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
+                <span>
+                  Shop 12, Main Road, Electronic Plaza, Hyderabad, Telangana
+                  500001
+                </span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Phone className="h-4 w-4 shrink-0 text-[#2563EB]" />
+                <a
+                  href="tel:+919876543210"
+                  className="hover:text-[#111827]"
+                >
+                  +91 98765 43210
+                </a>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Mail className="h-4 w-4 shrink-0 text-[#2563EB]" />
+                <a
+                  href="mailto:support@bujjicellulars.in"
+                  className="hover:text-[#111827]"
+                >
+                  support@bujjicellulars.in
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-[#E5E7EB] pt-6 text-xs text-[#64748B] sm:flex-row">
+          <p>&copy; 2026 Bujji Cellulars. All rights reserved.</p>
+          <p>100% Genuine Products &bull; Official Brand Warranty &bull; Verified UPI Checkout</p>
+        </div>
+      </div>
+    </footer>
+  );
+}

@@ -1,0 +1,213 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { CheckCircle2 } from "lucide-react";
+
+export interface CartLineItem {
+  key: string;
+  productId?: string;
+  variantId?: string;
+  customizationId?: string;
+  slug?: string;
+  name: string;
+  variantLabel?: string;
+  image: string;
+  unitPrice: number;
+  quantity: number;
+  maxStock: number;
+}
+
+interface CartContextValue {
+  items: CartLineItem[];
+  totalItems: number;
+  subtotal: number;
+  couponCode: string;
+  couponDiscount: number;
+  mounted: boolean;
+  addItem: (item: Omit<CartLineItem, "key"> & { key?: string }) => void;
+  removeItem: (key: string) => void;
+  updateQuantity: (key: string, quantity: number) => void;
+  applyCouponState: (code: string, discount: number) => void;
+  clearCart: () => void;
+}
+
+const CartContext = createContext<CartContextValue | null>(null);
+const STORAGE_KEY = "bujji_cellulars_cart_v1";
+
+export function CartProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<CartLineItem[]>([]);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [mounted, setMounted] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            items?: CartLineItem[];
+            couponCode?: string;
+            couponDiscount?: number;
+          };
+          if (Array.isArray(parsed.items)) setItems(parsed.items);
+          if (typeof parsed.couponCode === "string")
+            setCouponCode(parsed.couponCode);
+          if (typeof parsed.couponDiscount === "number")
+            setCouponDiscount(parsed.couponDiscount);
+        }
+      } catch {
+        // Ignore invalid localStorage
+      }
+      setMounted(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ items, couponCode, couponDiscount })
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }, [items, couponCode, couponDiscount, mounted]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  const addItem = useCallback(
+    (incoming: Omit<CartLineItem, "key"> & { key?: string }) => {
+      const key =
+        incoming.key ||
+        (incoming.customizationId
+          ? `custom:${incoming.customizationId}`
+          : `${incoming.productId || "item"}:${incoming.variantId || "default"}`);
+
+      setItems((prev) => {
+        const existing = prev.find((i) => i.key === key);
+        if (existing) {
+          const nextQty = Math.min(
+            existing.maxStock,
+            existing.quantity + incoming.quantity
+          );
+          return prev.map((i) => (i.key === key ? { ...i, quantity: nextQty } : i));
+        }
+        return [...prev, { ...incoming, key }];
+      });
+      showToast(`Added "${incoming.name}" to cart`);
+    },
+    [showToast]
+  );
+
+  const removeItem = useCallback((key: string) => {
+    setItems((prev) => prev.filter((i) => i.key !== key));
+  }, []);
+
+  const updateQuantity = useCallback((key: string, quantity: number) => {
+    if (quantity <= 0) {
+      setItems((prev) => prev.filter((i) => i.key !== key));
+      return;
+    }
+    setItems((prev) =>
+      prev.map((i) =>
+        i.key === key ? { ...i, quantity: Math.min(i.maxStock, quantity) } : i
+      )
+    );
+  }, []);
+
+  const applyCouponState = useCallback((code: string, discount: number) => {
+    setCouponCode(code);
+    setCouponDiscount(discount);
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setItems([]);
+    setCouponCode("");
+    setCouponDiscount(0);
+  }, []);
+
+  const totalItems = useMemo(
+    () => items.reduce((sum, item) => sum + item.quantity, 0),
+    [items]
+  );
+
+  const subtotal = useMemo(
+    () => items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+    [items]
+  );
+
+  const value = useMemo<CartContextValue>(
+    () => ({
+      items,
+      totalItems,
+      subtotal,
+      couponCode,
+      couponDiscount,
+      mounted,
+      addItem,
+      removeItem,
+      updateQuantity,
+      applyCouponState,
+      clearCart,
+    }),
+    [
+      items,
+      totalItems,
+      subtotal,
+      couponCode,
+      couponDiscount,
+      mounted,
+      addItem,
+      removeItem,
+      updateQuantity,
+      applyCouponState,
+      clearCart,
+    ]
+  );
+
+  return (
+    <CartContext.Provider value={value}>
+      {children}
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ duration: 0.2 }}
+            className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#111827] px-4 py-3 text-sm font-medium text-white shadow-xl"
+          >
+            <CheckCircle2 className="h-4 w-4 text-[#60A5FA]" />
+            <span>{toastMessage}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </CartContext.Provider>
+  );
+}
+
+export function useCart() {
+  const ctx = useContext(CartContext);
+  if (!ctx) {
+    throw new Error("useCart must be used within CartProvider");
+  }
+  return ctx;
+}
