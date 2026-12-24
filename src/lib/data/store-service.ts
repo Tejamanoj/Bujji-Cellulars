@@ -1124,6 +1124,11 @@ export async function verifyOrderPaymentAdmin(
         include: { items: true, payment: true },
       });
       if (!order || !order.payment) throw new Error("Order or payment record not found.");
+      if (order.status === OrderStatus.CANCELLED) {
+        throw new Error(
+          "This order has expired or been cancelled and its stock reservation was released. It cannot be confirmed."
+        );
+      }
 
       if (action === "REJECT") {
         for (const item of order.items) {

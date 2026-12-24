@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Package,
+  Settings,
   ShoppingCart,
   Store,
   Users,
@@ -21,6 +22,7 @@ const ADMIN_NAV = [
   { label: "Orders & UPI", href: "/admin/orders", icon: ShoppingCart },
   { label: "Repairs", href: "/admin/repairs", icon: Wrench },
   { label: "Customers", href: "/admin/customers", icon: Users },
+  { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
