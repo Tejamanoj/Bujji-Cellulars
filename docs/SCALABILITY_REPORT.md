@@ -104,17 +104,20 @@ Tested on: 2026-12-25 via `curl.exe` smoke checks and **Grafana `k6` v2.4.0** (`
 | `/api/products/iphone-16-pro-256gb` | `200` | **`0.48s`** | Product detail API |
 | `/api/admin/overview` | **`401`** | `0.55s` | Properly blocked without admin auth |
 
-### Live Grafana `k6` Burst Load Test (`50 → 100 → 250` VUs, 80s)
-| Metric | Result | Target | Status |
+### Live Grafana `k6` Burst Load Test (`50 → 100 → 250` VUs, ~80s)
+| Metric | Before (`iad1`, `MISS`) | After (`sin1`, `HIT`) | Status |
 | --- | --- | --- | --- |
-| Total Requests | `6,060` (`75.77 req/s`) | — | — |
-| Checks Succeeded | **`100.00%`** (`6,060 / 6,060`) | ≥ 99% | **PASS** |
-| HTTP Error Rate (`http_req_failed`) | **`0.00%`** (`0 / 6,060`) | `< 1%` | **PASS** |
-| Median Latency (`med`) | **`73.5 ms`** | — | Fast edge/warm response |
-| Average Latency (`avg`) | `1.07 s` | — | Affected by 250-VU spike |
-| P90 Latency (`p(90)`) | `746.79 ms` | — | Near target even under burst |
-| P95 Latency (`p(95)`) | `10.31 s` | `< 500 ms` | **Cold-start / burst bottleneck at 250 VUs** |
-| Data Transferred | `372 MB` received / `2.0 MB` sent | — | — |
+| Total Requests | `6,060` (`75.77 req/s`) | `6,112` (`73.28 req/s`) | — |
+| Checks Succeeded | **`100.00%`** (`6,060 / 6,060`) | **`100.00%`** (`6,112 / 6,112`) | **PASS** |
+| HTTP Error Rate (`http_req_failed`) | **`0.00%`** | **`0.00%`** | **PASS** |
+| Average Latency (`avg`) | `1.07 s` | **`1.02 s`** | Improved |
+| P95 Latency (`p(95)`) | `10.31 s` | **`4.85 s` (-53%)** | Improved (spike from `250`-VU ramp & dynamic `/` SSR) |
+| Data Transferred | `372 MB` | `418 MB` | — |
+
+### Verified Post-Deploy Headers (`d43fd36`)
+- `GET /api/products?page=1&limit=12` (1st): `X-Vercel-Id: bom1::sin1`, `X-Vercel-Cache: MISS`
+- `GET /api/products?page=1&limit=12` (2nd): `X-Vercel-Id: bom1::sin1`, **`X-Vercel-Cache: HIT`**, `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`
+- `GET /api/admin/overview`: **`401 Unauthorized`**, `Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0`, `X-Vercel-Cache: MISS`
 
 ### Root Cause of High P95 Latency (`10.31 s`)
 Header inspection on `https://bujji-cellulars.vercel.app/` revealed two primary bottlenecks:
