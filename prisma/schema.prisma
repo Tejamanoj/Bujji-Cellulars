@@ -96,6 +96,7 @@ model User {
   phone                 String?
   name                  String
   passwordHash          String
+  sessionVersion        Int                    @default(1)
   roleId                String
   role                  Role                   @relation(fields: [roleId], references: [id])
   isActive              Boolean                @default(true)

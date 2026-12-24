@@ -22,6 +22,7 @@ export interface SessionPayload {
   email: string;
   name: string;
   role: RoleType;
+  sessionVersion?: number;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -61,6 +62,10 @@ export async function verifySessionToken(
       email: payload.email,
       name: payload.name,
       role: payload.role,
+      sessionVersion:
+        typeof payload.sessionVersion === "number"
+          ? payload.sessionVersion
+          : undefined,
     };
   } catch {
     return null;
@@ -111,6 +116,28 @@ export async function requireAdmin(): Promise<SessionPayload> {
   if (user.role !== "ADMIN") {
     throw new AuthError("Administrator privileges required", 403);
   }
+
+  // Enforce global session invalidation across all devices after password rotation
+  const { isDatabaseAvailable, prisma } = await import("@/lib/db");
+  if (await isDatabaseAvailable()) {
+    const dbUser = await prisma.user.findUnique({
+      where: { id: user.userId },
+      select: { isActive: true, sessionVersion: true, role: { select: { name: true } } },
+    });
+    if (!dbUser || !dbUser.isActive || dbUser.role.name !== "ADMIN") {
+      throw new AuthError("Administrator session is no longer valid", 401);
+    }
+    if (
+      typeof user.sessionVersion === "number" &&
+      dbUser.sessionVersion !== user.sessionVersion
+    ) {
+      throw new AuthError(
+        "Session expired due to password rotation. Please sign in again.",
+        401
+      );
+    }
+  }
+
   return user;
 }
 

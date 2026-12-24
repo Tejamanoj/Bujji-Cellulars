@@ -128,29 +128,28 @@ Header inspection on `https://bujji-cellulars.vercel.app/` revealed two primary 
 
 ### Additional Security & Reliability Fixes Applied
 - Removed hardcoded email prefill from `/admin/login`.
-- Added `POST /api/admin/security/rotate-password` enforcing 12+ char strong password policy, audit logging, and cookie clearing.
+- Added `sessionVersion` on `User` (pushed to Neon PostgreSQL) and enforced `dbUser.sessionVersion === session.sessionVersion` inside `requireAdmin()` so rotating the admin password via `POST /api/admin/security/rotate-password` **globally invalidates all active admin sessions across every device**.
+- Added automatic throttled expired stock reservation cleanup (`maybeReleaseExpiredReservations()`, running safely at most once per 60s during checkout and inventory adjustments) using conditional `updateMany` so concurrent calls cannot double-release stock.
+- Preserved the manual **Release Expired Reservations** button inside `/admin/settings` and the daily Vercel Hobby cron (`GET /api/cron/release-expired`) — all three paths share the exact same atomic `releaseExpiredReservations()` helper.
 - Added user-friendly **Admin Settings** page (`/admin/settings`) and `GET/PATCH /api/admin/settings` API (`private, no-store`, RBAC-protected, invalidates cache, audit-logged) for updating business name, address, phone, email, delivery fees, and UPI ID.
-- Added **Change Admin Password** UI inside `/admin/settings` and **Release Expired Reservations** button (`POST /api/admin/inventory/release-expired`) for on-demand cleanup between daily Vercel Hobby cron runs.
-- Blocked `CANCELLED` / expired orders from being confirmed in `verifyOrderPaymentAdmin()`.
+- Blocked `CANCELLED` / expired orders from being confirmed in `verifyOrderPaymentAdmin()` (both PostgreSQL and local fallback modes).
 - Secured private upload folders (`payments`, `repairs`, `customizations`) with server-side session checks in `/api/uploads/[folder]/[filename]` (`payments` restricted to `ADMIN`).
-- Added Vercel Cron route `GET /api/cron/release-expired` (`CRON_SECRET`-protected) with atomic conditional `updateMany` so concurrent runs cannot double-release reserved stock.
 
 ### Verified vs. Pending Production Readiness
 - **Verified**:
-  - `sin1` region pinning & CDN cache `HIT` on `/api/products` (`Cache-Control: public, s-maxage=60, stale-while-revalidate=300`)
-  - Private cache isolation (`401`, `private, no-store`) on `/api/admin/overview`
-  - Live Neon PostgreSQL 25-buyer concurrency test (`3` succeeded, `22` rejected, `0` overselling)
-  - Live `k6` burst test (`6,112` requests, `100.00%` checks passed, `0.00%` errors, P95 reduced `10.31s -> 4.85s`)
-  - TypeScript (`0` errors), ESLint (`0` errors), Next.js production build
-- **Pending (Requires User Action)**:
-  1. Rotate the seeded admin password via `/admin/settings` after signing in.
-  2. Update real store address, phone, email, and UPI ID via `/admin/settings`.
-  3. Confirm a Cloudinary image upload in `/admin/products` persists after a Vercel redeploy.
-  4. Run the full **10-minute sustained 100-VU** test against an isolated staging environment:
+  - **Cloudinary Live Connectivity**: Upload, HTTP `200` delivery via `res.cloudinary.com`, and cleanup verified against `.env` credentials (`CLOUDINARY_OK status=200 host=res.cloudinary.com`).
+  - **Neon PostgreSQL**: `sessionVersion` column & composite indexes pushed cleanly; 25-buyer concurrency test passed (`3` succeeded, `22` rejected, `0` overselling).
+  - **Vercel Region & Cache Isolation**: `sin1` region pinning & CDN cache `HIT` on `/api/products` (`Cache-Control: public, s-maxage=60, stale-while-revalidate=300`); `401` + `private, no-store` on `/api/admin/overview`.
+  - **Live `k6` Burst Test**: `6,112` requests, `100.00%` checks passed, `0.00%` errors, P95 reduced `10.31s -> 4.85s` (`50 -> 100 -> 250` VUs).
+  - **Build & Static Analysis**: TypeScript (`0` errors), ESLint (`0` errors), Next.js production build.
+- **Pending (Requires User / Isolated Staging Action)**:
+  1. Ensure the same `CLOUDINARY_*` and `CRON_SECRET` env vars are saved and redeployed in Vercel Production (and confirm an uploaded image persists across a Vercel redeploy).
+  2. Rotate the seeded admin password via `/admin/settings` and update real store address, phone, email, and UPI ID.
+  3. Run the **10-minute sustained 100-VU** test against an **isolated staging Neon branch + Vercel Preview URL** (do not run against live production):
      ```powershell
-     & "C:\Program Files\k6\k6.exe" run -e BASE_URL=https://bujji-cellulars.vercel.app tests/k6-load.js
+     & "C:\Program Files\k6\k6.exe" run -e BASE_URL=https://YOUR-STAGING-PREVIEW.vercel.app tests/k6-load.js
      ```
-  5. Upgrade Vercel from Hobby (`$0`) to **Pro (`$20/mo`)** before commercial launch (required by Vercel's Hobby terms for commercial stores and unlocks hourly/sub-daily cron jobs).
+  4. Upgrade Vercel from Hobby (`$0`) to **Pro (`$20/mo`)** before commercial launch (required by Vercel's Hobby terms for commercial stores and unlocks hourly/sub-daily cron jobs).
 
 ---
 

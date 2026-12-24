@@ -49,12 +49,15 @@ export async function POST(req: Request) {
     await prisma.$transaction([
       prisma.user.update({
         where: { id: admin.userId },
-        data: { passwordHash: newHash },
+        data: {
+          passwordHash: newHash,
+          sessionVersion: { increment: 1 },
+        },
       }),
       prisma.auditLog.create({
         data: {
           actorId: admin.userId,
-          action: "ADMIN_PASSWORD_ROTATED",
+          action: "ADMIN_PASSWORD_ROTATED_GLOBAL_SIGNOUT",
           entityType: "User",
           entityId: admin.userId,
         },

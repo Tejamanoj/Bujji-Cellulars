@@ -37,11 +37,102 @@ const CATALOG_TTL_MS = 30_000;
 let cachedProducts: { data: ProductRecord[]; ts: number } | null = null;
 let cachedCategories: { data: CategoryRecord[]; ts: number } | null = null;
 let cachedSettings: { data: StoreSettingsRecord; ts: number } | null = null;
+let lastExpirySweepTs = 0;
 
 export function invalidateCatalogCache() {
   cachedProducts = null;
   cachedCategories = null;
   cachedSettings = null;
+}
+
+/**
+ * Atomically releases reserved stock for stale PENDING_PAYMENT orders.
+ * Uses conditional updateMany so concurrent invocations cannot double-release stock.
+ */
+export async function releaseExpiredReservations(
+  maxAgeMinutes = 30,
+  actorId?: string
+): Promise<number> {
+  if (!(await isDatabaseAvailable())) {
+    return 0;
+  }
+
+  const cutoff = new Date(Date.now() - maxAgeMinutes * 60_000);
+  const releasedCount = await prisma.$transaction(
+    async (tx) => {
+      const stale = await tx.order.findMany({
+        where: {
+          status: OrderStatus.PENDING_PAYMENT,
+          stockDeducted: false,
+          createdAt: { lt: cutoff },
+        },
+        include: { items: true },
+        take: 50,
+      });
+
+      let released = 0;
+      for (const order of stale) {
+        const transitioned = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: OrderStatus.PENDING_PAYMENT,
+            stockDeducted: false,
+          },
+          data: {
+            status: OrderStatus.CANCELLED,
+            cancellationReason: `Reservation expired after ${maxAgeMinutes} minutes without payment verification`,
+          },
+        });
+        if (transitioned.count === 0) continue;
+
+        for (const item of order.items) {
+          if (!item.productId) continue;
+          await tx.$executeRaw`
+            UPDATE "Inventory"
+            SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
+                "updatedAt" = NOW()
+            WHERE "productId" = ${item.productId}
+          `;
+        }
+
+        if (actorId) {
+          await tx.auditLog.create({
+            data: {
+              actorId,
+              action: "RESERVATION_EXPIRED_RELEASED",
+              entityType: "Order",
+              entityId: order.id,
+              details: { orderNumber: order.orderNumber, maxAgeMinutes },
+            },
+          });
+        }
+        released += 1;
+      }
+
+      return released;
+    },
+    { maxWait: 10_000, timeout: 15_000 }
+  );
+
+  if (releasedCount > 0) {
+    invalidateCatalogCache();
+  }
+  return releasedCount;
+}
+
+/**
+ * Throttled automatic sweep invoked during checkout & inventory operations
+ * (runs at most once per 60 seconds per warm serverless instance).
+ */
+export async function maybeReleaseExpiredReservations(maxAgeMinutes = 30): Promise<void> {
+  const now = performance.now();
+  if (now - lastExpirySweepTs < 60_000) return;
+  lastExpirySweepTs = now;
+  try {
+    await releaseExpiredReservations(maxAgeMinutes);
+  } catch {
+    // Non-blocking background cleanup; never fail checkout/inventory read if sweep errors
+  }
 }
 
 function slugify(value: string): string {
@@ -370,6 +461,7 @@ export async function authenticateUser(email: string, password: string) {
       email: user.email,
       name: user.name,
       role: user.role.name as "CUSTOMER" | "ADMIN",
+      sessionVersion: user.sessionVersion,
     };
   }
 
@@ -718,6 +810,7 @@ export async function placeOrderTransaction(
   userId?: string
 ): Promise<OrderRecord> {
   const settings = await getStoreSettings();
+  await maybeReleaseExpiredReservations(30);
   const orderNumber = `BC-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
   if (await isDatabaseAvailable()) {
@@ -1241,6 +1334,11 @@ export async function verifyOrderPaymentAdmin(
   return mutateLocalStore((db) => {
     const order = db.orders.find((o) => o.id === orderId);
     if (!order || !order.payment) throw new Error("Order not found.");
+    if (order.status === "CANCELLED") {
+      throw new Error(
+        "This order has expired or been cancelled and its stock reservation was released. It cannot be confirmed."
+      );
+    }
     const now = new Date().toISOString();
 
     if (action === "REJECT") {
@@ -1440,6 +1538,7 @@ export async function adjustInventoryAdmin(
   },
   adminId: string
 ) {
+  await maybeReleaseExpiredReservations(30);
   if (await isDatabaseAvailable()) {
     return prisma.$transaction(async (tx) => {
       const inv = await tx.inventory.findUnique({
