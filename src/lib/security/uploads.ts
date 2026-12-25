@@ -37,6 +37,29 @@ function detectImageExtension(buffer: Buffer): string | null {
   return null;
 }
 
+/**
+ * Builds a signed Cloudinary authenticated-delivery URL using SHA-1 signature.
+ */
+export function buildSignedCloudinaryUrl(
+  cloudName: string,
+  apiSecret: string,
+  publicId: string,
+  format: string,
+  version?: number
+): string {
+  const pathSegment = `${publicId}.${format}`;
+  const toSign = `${pathSegment}${apiSecret}`;
+  const sig = crypto
+    .createHash("sha1")
+    .update(toSign)
+    .digest("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .slice(0, 8);
+  const versionSegment = version ? `v${version}/` : "";
+  return `https://res.cloudinary.com/${cloudName}/image/authenticated/s--${sig}--/${versionSegment}${pathSegment}`;
+}
+
 export async function validateAndStoreImage(
   file: File,
   folder: string,
