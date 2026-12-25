@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, requireAdmin } from "@/lib/auth";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
 import { buildSignedCloudinaryUrl } from "@/lib/security/uploads";
 
@@ -38,8 +38,16 @@ export async function GET(
     }
 
     const isOwner = Boolean(asset.ownerId && asset.ownerId === user.userId);
-    const isAdmin = user.role === "ADMIN";
-    if (!isOwner && !isAdmin) {
+    let isAuthorizedAdmin = false;
+    if (!isOwner && user.role === "ADMIN") {
+      try {
+        await requireAdmin();
+        isAuthorizedAdmin = true;
+      } catch {
+        isAuthorizedAdmin = false;
+      }
+    }
+    if (!isOwner && !isAuthorizedAdmin) {
       return NextResponse.json(
         { error: "Forbidden" },
         { status: 403, headers: { "Cache-Control": "private, no-store, max-age=0" } }

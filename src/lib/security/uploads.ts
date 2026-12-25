@@ -119,8 +119,38 @@ export async function validateAndStoreImage(
         secure_url?: string;
         public_id?: string;
         version?: number;
+        format?: string;
       };
       if (data.secure_url) {
+        if (isPrivate) {
+          const { isDatabaseAvailable, prisma } = await import("@/lib/db");
+          if (await isDatabaseAvailable()) {
+            const asset = await prisma.uploadedAsset.create({
+              data: {
+                ownerId: ownerId ?? null,
+                folder,
+                publicId: data.public_id ?? null,
+                deliveryType: type,
+                format: data.format ?? ext,
+                version: typeof data.version === "number" ? data.version : null,
+                resourceUrl: data.secure_url,
+                sizeBytes: file.size,
+                isPrivate: true,
+              },
+              select: { id: true },
+            });
+            return {
+              url: `/api/uploads/asset/${asset.id}`,
+              size: file.size,
+              ext,
+            };
+          }
+          if (process.env.NODE_ENV === "production") {
+            throw new Error(
+              "Database is required to persist private asset ownership."
+            );
+          }
+        }
         return { url: data.secure_url, size: file.size, ext };
       }
     }

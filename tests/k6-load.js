@@ -4,6 +4,15 @@ import { Trend } from "k6/metrics";
 
 const BASE_URL = (__ENV.BASE_URL || "").trim().replace(/\/$/, "");
 const ALLOW_PROD = __ENV.ALLOW_PROD === "true";
+const BYPASS_SECRET = (__ENV.BYPASS_SECRET || "").trim();
+
+const REQUEST_PARAMS = BYPASS_SECRET
+  ? {
+      headers: {
+        "x-vercel-protection-bypass": BYPASS_SECRET,
+      },
+    }
+  : undefined;
 
 if (
   !BASE_URL ||
@@ -43,19 +52,19 @@ export const options = {
 };
 
 export default function loadTestScenario() {
-  const resHome = http.get(`${BASE_URL}/`);
+  const resHome = http.get(`${BASE_URL}/`, REQUEST_PARAMS);
   homeTrend.add(resHome.timings.duration);
   check(resHome, { "home 200": (r) => r.status === 200 });
 
-  const resCatalog = http.get(`${BASE_URL}/api/products?page=1&limit=12`);
+  const resCatalog = http.get(`${BASE_URL}/api/products?page=1&limit=12`, REQUEST_PARAMS);
   catalogTrend.add(resCatalog.timings.duration);
   check(resCatalog, { "catalog 200": (r) => r.status === 200 });
 
-  const resSearch = http.get(`${BASE_URL}/api/products?search=samsung`);
+  const resSearch = http.get(`${BASE_URL}/api/products?search=samsung`, REQUEST_PARAMS);
   searchTrend.add(resSearch.timings.duration);
   check(resSearch, { "search 200": (r) => r.status === 200 });
 
-  const resProduct = http.get(`${BASE_URL}/api/products/iphone-16-pro-256gb`);
+  const resProduct = http.get(`${BASE_URL}/api/products/iphone-16-pro-256gb`, REQUEST_PARAMS);
   productTrend.add(resProduct.timings.duration);
   check(resProduct, { "product 200": (r) => r.status === 200 });
 
