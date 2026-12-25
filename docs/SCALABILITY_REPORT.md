@@ -268,3 +268,11 @@ Target workload: **~100+ visitors/month, ~10 online orders/month, ~10 repair boo
 2. Verify homepage, product search, repair booking, admin MFA login, and `/api/cron/release-expired` (401 without secret, 200 with secret) on the live Netlify URL.
 3. Remove the `crons` block from `vercel.json` (so only Netlify runs scheduled cleanup).
 4. Once confident, pause/remove the Vercel project (or keep as cold rollback without cron).
+
+### Live Netlify Smoke Test (`https://bujji-cellulars.netlify.app/`, 2026-12-25)
+- `GET /` → `200` (`8.15s` cold start)
+- `GET /api/products?page=1&limit=2` → `200` (`5.46s` cold start)
+- `GET /api/admin/overview` → `401` (PASS — blocked without admin session)
+- `GET /api/cron/release-expired` → `503` (PASS — fails closed until `CRON_SECRET` is configured in Netlify)
+- `GET /api/uploads/repairs/test.png` → `403` (PASS — private upload folder protected)
+- **Repair photo viewer fixed**: `src/app/admin/repairs/page.tsx` now displays authenticated `repair.imageUrls` thumbnails with a mobile-friendly zoom modal preview and "Open Full" action.
