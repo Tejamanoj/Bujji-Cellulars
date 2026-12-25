@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, requireAdmin } from "@/lib/auth";
 import { PRIVATE_UPLOAD_FOLDERS } from "@/lib/security/uploads";
 
 const ALLOWED_FOLDERS = new Set([
@@ -44,10 +44,30 @@ export async function GET(
   if (isPrivate) {
     const user = await getSessionUser();
     if (!user) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Authentication required" },
+        {
+          status: 401,
+          headers: {
+            "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+            Vary: "Cookie",
+            "X-Content-Type-Options": "nosniff",
+          },
+        }
+      );
     }
 
-    if (user.role !== "ADMIN") {
+    let isAuthorizedAdmin = false;
+    if (user.role === "ADMIN") {
+      try {
+        await requireAdmin();
+        isAuthorizedAdmin = true;
+      } catch {
+        isAuthorizedAdmin = false;
+      }
+    }
+
+    if (!isAuthorizedAdmin) {
       // Fail closed: require matching ownerId metadata for non-admin access
       let ownerId: string | null = null;
       try {
@@ -62,7 +82,17 @@ export async function GET(
       }
 
       if (!ownerId || ownerId !== user.userId) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        return NextResponse.json(
+          { error: "Forbidden" },
+          {
+            status: 403,
+            headers: {
+              "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+              Vary: "Cookie",
+              "X-Content-Type-Options": "nosniff",
+            },
+          }
+        );
       }
     }
   }
@@ -73,9 +103,14 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": isPrivate
-          ? "private, no-store, max-age=0"
-          : "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        ...(isPrivate
+          ? {
+              "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
+              Vary: "Cookie",
+              "Content-Disposition": "inline",
+            }
+          : { "Cache-Control": "public, max-age=31536000, immutable" }),
       },
     });
   } catch {
