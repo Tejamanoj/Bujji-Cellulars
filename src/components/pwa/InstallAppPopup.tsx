@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Share, X } from "lucide-react";
+import { useCart } from "@/components/cart/CartProvider";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -12,12 +13,14 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function InstallAppPopup() {
   const pathname = usePathname();
+  const { toastActive } = useCart();
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
   const [isIos, setIsIos] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -49,8 +52,14 @@ export function InstallAppPopup() {
       setDeferredPrompt(null);
     };
 
+    const handleViewportResize = () => {
+      if (!window.visualViewport) return;
+      setKeyboardOpen(window.innerHeight - window.visualViewport.height > 150);
+    };
+
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     window.addEventListener("appinstalled", handleInstalled);
+    window.visualViewport?.addEventListener("resize", handleViewportResize);
 
     // Show every time the website opens (short 600ms delay for smooth entrance)
     const showTimer = window.setTimeout(() => {
@@ -63,12 +72,15 @@ export function InstallAppPopup() {
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleInstalled);
+      window.visualViewport?.removeEventListener("resize", handleViewportResize);
       window.clearTimeout(showTimer);
     };
   }, []);
 
   const hidePopup =
     !visible ||
+    toastActive ||
+    keyboardOpen ||
     pathname.startsWith("/admin") ||
     pathname.startsWith("/checkout") ||
     pathname === "/offline";
@@ -110,7 +122,7 @@ export function InstallAppPopup() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xl shadow-[#111827]/10 sm:left-auto sm:right-6 sm:w-[320px] lg:bottom-20"
+          className="fixed bottom-[calc(7rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xl shadow-[#111827]/10 sm:left-auto sm:right-6 sm:w-[320px] lg:bottom-20"
         >
           <button
             type="button"

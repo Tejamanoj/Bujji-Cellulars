@@ -7,7 +7,7 @@ export default function StoreLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-white overflow-x-clip">
       <Navbar />
-      <main className="flex-1 pb-20 lg:pb-0">{children}</main>
+      <main className="flex-1 pb-24 lg:pb-0">{children}</main>
       <Footer />
       <Suspense fallback={null}>
         <MobileBottomNav />

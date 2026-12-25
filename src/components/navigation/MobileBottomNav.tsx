@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Home, ShoppingBag, Store, User, Wrench } from "lucide-react";
@@ -16,13 +17,28 @@ const ITEMS = [
 export function MobileBottomNav() {
   const pathname = usePathname();
   const { totalItems, mounted } = useCart();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => {
+      setKeyboardOpen(window.innerHeight - vv.height > 150);
+    };
+    vv.addEventListener("resize", onResize);
+    return () => vv.removeEventListener("resize", onResize);
+  }, []);
+
+  if (keyboardOpen) {
+    return null;
+  }
 
   return (
     <nav
       aria-label="Mobile Navigation"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E5E7EB] bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
+      className="fixed inset-x-3 bottom-[calc(3rem+env(safe-area-inset-bottom))] z-40 rounded-2xl border border-[#E5E7EB] bg-white/95 shadow-lg shadow-[#111827]/8 backdrop-blur-md lg:hidden"
     >
-      <div className="grid h-16 grid-cols-5 items-center">
+      <div className="grid h-14 grid-cols-5 items-center px-1">
         {ITEMS.map((item) => {
           const Icon = item.icon;
           const active =
@@ -34,19 +50,19 @@ export function MobileBottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium transition-colors ${
-                active ? "text-[#2563EB]" : "text-[#64748B]"
+              className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-medium transition-colors sm:text-[11px] ${
+                active ? "bg-[#EFF6FF] text-[#2563EB]" : "text-[#64748B]"
               }`}
             >
               <div className="relative">
-                <Icon className="h-5 w-5" />
+                <Icon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
                 {item.badge && mounted && totalItems > 0 && (
                   <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2563EB] px-1 text-[9px] font-bold text-white">
                     {totalItems}
                   </span>
                 )}
               </div>
-              <span>{item.label}</span>
+              <span className="leading-none">{item.label}</span>
             </Link>
           );
         })}
