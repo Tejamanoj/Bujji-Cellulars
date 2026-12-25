@@ -3,7 +3,8 @@ import { releaseExpiredReservations } from "@/lib/data/store-service";
 import { handleApiError } from "@/lib/api-helpers";
 
 /**
- * Automatic expired inventory reservation cleanup (triggered by Vercel Cron).
+ * Automatic expired inventory reservation cleanup (triggered by Netlify Scheduled
+ * Functions or Vercel Cron during rollback).
  * Fails closed: rejects requests when CRON_SECRET is missing or mismatched.
  */
 export async function GET(req: Request) {

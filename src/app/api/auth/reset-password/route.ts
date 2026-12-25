@@ -79,27 +79,44 @@ export async function POST(req: Request) {
     }
 
     const newHash = await hashPassword(newPassword);
-    await prisma.$transaction([
-      prisma.passwordResetToken.update({
-        where: { id: record.id },
+    const updated = await prisma.$transaction(async (tx) => {
+      // Atomic single-use claim prevents concurrent replay of the same reset token
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: record.id,
+          usedAt: null,
+          expiresAt: { gt: new Date() },
+        },
         data: { usedAt: new Date() },
-      }),
-      prisma.user.update({
+      });
+      if (claimed.count !== 1) {
+        return false;
+      }
+
+      await tx.user.update({
         where: { id: record.userId },
         data: {
           passwordHash: newHash,
           sessionVersion: { increment: 1 },
         },
-      }),
-      prisma.auditLog.create({
+      });
+      await tx.auditLog.create({
         data: {
           actorId: record.userId,
           action: "PASSWORD_RESET_COMPLETED",
           entityType: "User",
           entityId: record.userId,
         },
-      }),
-    ]);
+      });
+      return true;
+    });
+
+    if (!updated) {
+      return NextResponse.json(
+        { error: "This reset link has already been used or expired." },
+        { status: 400 }
+      );
+    }
 
     await clearSessionCookie();
     return NextResponse.json(

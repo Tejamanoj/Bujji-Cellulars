@@ -85,6 +85,7 @@ export async function POST(req: Request) {
 
     const origin =
       process.env.NEXT_PUBLIC_SITE_URL ||
+      process.env.URL ||
       new URL(req.url).origin ||
       "https://bujji-cellulars.vercel.app";
     const resetUrl = `${origin}/reset-password?token=${rawToken}`;

@@ -238,3 +238,33 @@ Load Profile: `1m -> 50 VUs`, `1m -> 100 VUs`, **`10m sustained @ 100 VUs`**, `1
 - **Vercel (Hobby / Pro)**: \$0 (Hobby for early testing) or \$20/mo (Pro for production commercial SLA & team features).
 - **Neon PostgreSQL (Free / Launch)**: \$0 free tier (0.5 GB, pooled) covers initial launch; ~\$19/mo when scaling beyond free compute hours.
 - **Cloudinary (Free)**: \$0 free tier (25 credits/mo) handles typical retail image catalogs and optimized WebP/AVIF delivery.
+
+---
+
+## 8. Netlify Free Migration & Commercial Workload Estimate
+
+Target workload: **~100+ visitors/month, ~10 online orders/month, ~10 repair bookings/day (~300/month), 1–2 admins.**
+
+### Monthly Free-Tier Budget (\$0/month)
+| Service | Free Plan Allowance | Expected Monthly Usage | Commercial Use Allowed? |
+| --- | --- | --- | --- |
+| **Netlify Free** | **300 credits/mo** hard cap (no overages; pauses if exhausted) | ~50–90 credits/mo (2–4 deploys × 15 cr + < 1 GB bandwidth × 20 cr + minimal requests/compute) | **Yes** |
+| **Neon PostgreSQL Free** | 0.5 GB storage, pooled endpoint | < 100 MB storage, low compute hours | Yes |
+| **Cloudinary Free** | 25 credits/mo | < 2 credits/mo (product & repair images) | Yes |
+| **Resend Free** | 3,000 emails/mo | < 100 emails/mo | Yes (`onboarding@resend.dev` delivers only to signup email until custom domain is verified) |
+
+### Migration Configuration Added
+- `netlify.toml`: Node 22 build, `npm run build`, `.next` publish, automatic `@netlify/plugin-nextjs` runtime (supports Next.js 16 `cacheComponents` & `partialPrefetching` on Node.js runtime), and security/cache headers.
+- `netlify/functions/release-expired.ts`: Scheduled every 6 hours (`0 */6 * * *`), calling the existing fail-closed `/api/cron/release-expired` endpoint with `Authorization: Bearer $CRON_SECRET`.
+- `vercel.json` is **temporarily preserved** for rollback until Netlify is verified live. Remove the `crons` entry in `vercel.json` after Netlify is verified to prevent duplicate scheduled runs.
+- **Removed Feature Note**: Custom mobile cover studio was previously removed per owner request and is **not** re-added.
+
+### Security Vulnerabilities Fixed During Migration
+- **Atomic single-use password reset tokens** (`src/app/api/auth/reset-password/route.ts`): Uses conditional `tx.passwordResetToken.updateMany({ where: { id, usedAt: null, expiresAt: { gt: new Date() } } })` inside `prisma.$transaction()` to eliminate concurrent token-replay races.
+- **Atomic single-use MFA recovery codes** (`src/app/api/auth/mfa/verify/route.ts`): Uses `SELECT ... FOR UPDATE` row locking inside `prisma.$transaction()` so simultaneous logins cannot reuse the same recovery code.
+
+### Safe Vercel Retirement Checklist (After Netlify Is Verified)
+1. Configure all required env vars in Netlify (`DATABASE_URL`, `AUTH_SECRET`, `CRON_SECRET`, `CLOUDINARY_*`, `RESEND_API_KEY`, `EMAIL_FROM`, `STORE_UPI_ID`, `STORE_UPI_NAME`).
+2. Verify homepage, product search, repair booking, admin MFA login, and `/api/cron/release-expired` (401 without secret, 200 with secret) on the live Netlify URL.
+3. Remove the `crons` block from `vercel.json` (so only Netlify runs scheduled cleanup).
+4. Once confident, pause/remove the Vercel project (or keep as cold rollback without cron).

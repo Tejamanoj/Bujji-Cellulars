@@ -81,27 +81,34 @@ export async function POST(req: Request) {
       verified = verifyTotpToken(dbUser.mfaSecret, trimmed);
     } else {
       const codeHash = hashRecoveryCode(trimmed);
-      const hashes = Array.isArray(dbUser.mfaRecoveryCodes)
-        ? (dbUser.mfaRecoveryCodes as string[])
-        : [];
-      const matchIndex = hashes.indexOf(codeHash);
-      if (matchIndex !== -1) {
+      // Lock the user row inside a transaction so concurrent requests cannot reuse a recovery code
+      const consumed = await prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ mfaRecoveryCodes: unknown }>>`
+          SELECT "mfaRecoveryCodes" FROM "User" WHERE "id" = ${dbUser.id} FOR UPDATE
+        `;
+        const current = rows[0]?.mfaRecoveryCodes;
+        const hashes = Array.isArray(current) ? (current as string[]) : [];
+        const matchIndex = hashes.indexOf(codeHash);
+        if (matchIndex === -1) {
+          return false;
+        }
         const remaining = hashes.filter((_, idx) => idx !== matchIndex);
-        await prisma.$transaction([
-          prisma.user.update({
-            where: { id: dbUser.id },
-            data: { mfaRecoveryCodes: remaining },
-          }),
-          prisma.auditLog.create({
-            data: {
-              actorId: dbUser.id,
-              action: "ADMIN_MFA_RECOVERY_CODE_USED",
-              entityType: "User",
-              entityId: dbUser.id,
-              details: { remainingCodes: remaining.length },
-            },
-          }),
-        ]);
+        await tx.user.update({
+          where: { id: dbUser.id },
+          data: { mfaRecoveryCodes: remaining },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: dbUser.id,
+            action: "ADMIN_MFA_RECOVERY_CODE_USED",
+            entityType: "User",
+            entityId: dbUser.id,
+            details: { remainingCodes: remaining.length },
+          },
+        });
+        return true;
+      });
+      if (consumed) {
         verified = true;
         usedRecovery = true;
       }
