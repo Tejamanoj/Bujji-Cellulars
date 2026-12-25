@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import { HttpError } from "@/lib/api-helpers";
 import {
   createInitialLocalStore,
   type LocalStoreDatabase,
@@ -11,7 +12,18 @@ const globalForLocalStore = globalThis as unknown as {
   localStoreWriteQueue?: Promise<void>;
 };
 
+function assertLocalStoreAllowed() {
+  if (process.env.NODE_ENV === "production") {
+    console.error("[db] Blocked local filesystem store fallback in production.");
+    throw new HttpError(
+      "Service is temporarily unavailable. Please try again in a moment.",
+      503
+    );
+  }
+}
+
 export async function readLocalStore(): Promise<LocalStoreDatabase> {
+  assertLocalStoreAllowed();
   try {
     const raw = await fs.readFile(STORE_FILE_PATH, "utf-8");
     return JSON.parse(raw) as LocalStoreDatabase;
@@ -26,6 +38,7 @@ export async function readLocalStore(): Promise<LocalStoreDatabase> {
 export async function mutateLocalStore<T>(
   mutator: (db: LocalStoreDatabase) => Promise<T> | T
 ): Promise<T> {
+  assertLocalStoreAllowed();
   const prev = globalForLocalStore.localStoreWriteQueue ?? Promise.resolve();
   let resolveNext!: () => void;
   const next = new Promise<void>((res) => {

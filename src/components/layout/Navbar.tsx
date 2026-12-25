@@ -24,13 +24,13 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-40 w-full border-b border-[#E5E7EB] bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
           {/* Brand Logo */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 text-[#111827] transition-opacity hover:opacity-90"
+            className="flex min-w-0 shrink-0 items-center gap-2 text-[#111827] transition-opacity hover:opacity-90 sm:gap-2.5"
           >
-            <div className="relative h-10 w-10 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-xs">
+            <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-xs sm:h-10 sm:w-10">
               <Image
                 src="/images/bujji-logo.jpg"
                 alt="Bujji Cellulars Logo"
@@ -41,10 +41,10 @@ export function Navbar() {
               />
             </div>
             <div className="flex flex-col leading-none">
-              <span className="text-base font-bold tracking-tight">
+              <span className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">
                 Bujji <span className="text-[#2563EB]">Cellulars</span>
               </span>
-              <span className="text-[10px] font-medium uppercase tracking-widest text-[#64748B]">
+              <span className="hidden whitespace-nowrap text-[10px] font-medium uppercase tracking-widest text-[#64748B] sm:block">
                 Mobiles &amp; Electronics
               </span>
             </div>
@@ -64,12 +64,12 @@ export function Navbar() {
           </nav>
 
           {/* Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search products"
-              className="flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] px-3 text-sm text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:text-[#111827]"
+              className="flex h-9 w-9 items-center justify-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] text-sm text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:text-[#111827] sm:h-10 sm:w-auto sm:px-3"
             >
               <Search className="h-4 w-4" />
               <span className="hidden md:inline">Search...</span>
@@ -78,7 +78,7 @@ export function Navbar() {
             <Link
               href="/account"
               aria-label="Customer account"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111827] transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB]"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111827] transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB] sm:h-10 sm:w-10"
             >
               <User className="h-4 w-4" />
             </Link>
@@ -87,7 +87,7 @@ export function Navbar() {
               href="/admin/login"
               aria-label="Admin portal"
               title="Admin Portal"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+              className="hidden h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:bg-[#EFF6FF] hover:text-[#2563EB] sm:flex"
             >
               <ShieldCheck className="h-4 w-4" />
             </Link>
@@ -95,11 +95,11 @@ export function Navbar() {
             <Link
               href="/cart"
               aria-label="Shopping cart"
-              className="relative flex h-10 items-center gap-2 rounded-xl bg-[#111827] px-3.5 text-sm font-medium text-white transition-colors hover:bg-[#2563EB]"
+              className="relative flex h-9 items-center gap-1.5 rounded-xl bg-[#111827] px-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2563EB] sm:h-10 sm:gap-2 sm:px-3.5"
             >
               <ShoppingBag className="h-4 w-4" />
               <span className="hidden sm:inline">Cart</span>
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#2563EB] px-1.5 text-[11px] font-semibold text-white">
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#2563EB] px-1 text-[11px] font-semibold text-white">
                 {mounted ? totalItems : 0}
               </span>
             </Link>
@@ -108,7 +108,7 @@ export function Navbar() {
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#111827] lg:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#111827] sm:h-10 sm:w-10 lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
