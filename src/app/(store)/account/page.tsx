@@ -247,9 +247,19 @@ export default function AccountPage() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
-                Password
-              </label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="block text-xs font-semibold text-[#111827]">
+                  Password
+                </label>
+                {authTab === "login" && (
+                  <Link
+                    href="/reset-password"
+                    className="text-xs font-medium text-[#2563EB] hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                )}
+              </div>
               <input
                 type="password"
                 required
