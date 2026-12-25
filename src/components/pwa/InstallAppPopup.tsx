@@ -110,7 +110,7 @@ export function InstallAppPopup() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-20 left-4 right-4 z-50 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xl shadow-[#111827]/10 lg:bottom-6 lg:left-auto lg:right-6 lg:w-[320px]"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xl shadow-[#111827]/10 sm:left-auto sm:right-6 sm:w-[320px] lg:bottom-20"
         >
           <button
             type="button"
