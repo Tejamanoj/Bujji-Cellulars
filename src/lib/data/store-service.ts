@@ -1508,81 +1508,178 @@ export async function verifyOrderPaymentAdmin(
   });
 }
 
+const ALLOWED_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  PENDING_PAYMENT: ["CANCELLATION_REQUESTED", "CANCELLED"],
+  CONFIRMED: ["PROCESSING", "PACKED", "READY_FOR_PICKUP", "CANCELLATION_REQUESTED", "CANCELLED"],
+  PROCESSING: ["PACKED", "READY_FOR_PICKUP", "CANCELLATION_REQUESTED", "CANCELLED"],
+  PACKED: ["SHIPPED", "READY_FOR_PICKUP", "CANCELLATION_REQUESTED", "CANCELLED"],
+  SHIPPED: ["DELIVERED"],
+  READY_FOR_PICKUP: ["DELIVERED", "CANCELLATION_REQUESTED", "CANCELLED"],
+  DELIVERED: [],
+  CANCELLATION_REQUESTED: ["CANCELLED", "CONFIRMED", "PROCESSING"],
+  CANCELLED: [],
+};
+
 export async function updateOrderStatusAdmin(
   orderId: string,
   status: OrderRecord["status"],
   adminId: string
 ) {
   if (await isDatabaseAvailable()) {
-    return prisma.$transaction(async (tx) => {
-      const order = await tx.order.findUnique({
-        where: { id: orderId },
-        include: { items: true },
-      });
-      if (!order) throw new Error("Order not found.");
+    const txResult = await prisma.$transaction(
+      async (tx) => {
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: { items: true, payment: true },
+        });
+        if (!order) return { kind: "NOT_FOUND" as const };
 
-      let stockRestored = order.stockRestored;
-      if (status === "CANCELLED" && !order.stockDeducted && order.status !== "CANCELLED") {
-        for (const item of order.items) {
-          if (!item.productId) continue;
-          await tx.$executeRaw`
-            UPDATE "Inventory"
-            SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
-                "updatedAt" = NOW()
-            WHERE "productId" = ${item.productId}
-          `;
+        if (order.status === status) {
+          return { kind: "OK" as const }; // Idempotent no-op
         }
-      }
-      if (status === "CANCELLED" && order.stockDeducted && !order.stockRestored) {
-        for (const item of order.items) {
-          if (!item.productId) continue;
-          const inv = await tx.inventory.findUnique({
-            where: { productId: item.productId },
+
+        const allowed = ALLOWED_ORDER_TRANSITIONS[order.status] ?? [];
+        if (!allowed.includes(status as OrderStatus)) {
+          return {
+            kind: "INVALID_TRANSITION" as const,
+            from: order.status,
+            to: status,
+          };
+        }
+
+        // Prevent reopening an unpaid order into CONFIRMED/PROCESSING without verified payment
+        if (
+          order.status === OrderStatus.CANCELLATION_REQUESTED &&
+          (status === "CONFIRMED" || status === "PROCESSING") &&
+          order.payment?.status !== PaymentStatus.VERIFIED
+        ) {
+          return { kind: "UNPAID_ORDER" as const };
+        }
+
+        let stockRestored = order.stockRestored;
+
+        if (status === "CANCELLED") {
+          const claimed = await tx.order.updateMany({
+            where: {
+              id: orderId,
+              status: order.status,
+            },
+            data: {
+              status: OrderStatus.CANCELLED,
+              stockRestored: order.stockDeducted ? true : order.stockRestored,
+            },
           });
-          if (inv) {
-            const newBalance = inv.stockQuantity + item.quantity;
-            await tx.inventory.update({
-              where: { id: inv.id },
-              data: { stockQuantity: newBalance },
-            });
-            await tx.product.update({
-              where: { id: item.productId },
-              data: {
-                availabilityStatus: computeAvailability(newBalance, inv.lowStockThreshold),
-              },
-            });
-            await tx.inventoryTransaction.create({
-              data: {
-                inventoryId: inv.id,
-                type: InventoryTransactionType.CANCELLATION_RESTORATION,
-                quantity: item.quantity,
-                balanceAfter: newBalance,
-                reason: `Restored from cancelled order ${order.orderNumber}`,
-                referenceId: order.id,
-                actorId: adminId,
-              },
-            });
+          if (claimed.count === 0) {
+            return { kind: "CONFLICT" as const };
+          }
+
+          if (!order.stockDeducted) {
+            for (const item of order.items) {
+              if (!item.productId) continue;
+              const released = await tx.$executeRaw`
+                UPDATE "Inventory"
+                SET "reservedQuantity" = "reservedQuantity" - ${item.quantity},
+                    "updatedAt" = NOW()
+                WHERE "productId" = ${item.productId}
+                  AND "reservedQuantity" >= ${item.quantity}
+              `;
+              if (released === 0) {
+                throw new HttpError(
+                  `Inventory reservation consistency check failed for ${item.productName}.`,
+                  409
+                );
+              }
+            }
+          } else if (!order.stockRestored) {
+            for (const item of order.items) {
+              if (!item.productId) continue;
+              const updatedRows = await tx.$queryRaw<
+                { id: string; stockQuantity: number; lowStockThreshold: number }[]
+              >`
+                UPDATE "Inventory"
+                SET "stockQuantity" = "stockQuantity" + ${item.quantity},
+                    "updatedAt" = NOW()
+                WHERE "productId" = ${item.productId}
+                RETURNING "id", "stockQuantity", "lowStockThreshold"
+              `;
+              const invRow = updatedRows[0];
+              if (invRow) {
+                await tx.product.update({
+                  where: { id: item.productId },
+                  data: {
+                    availabilityStatus: computeAvailability(
+                      invRow.stockQuantity,
+                      invRow.lowStockThreshold
+                    ),
+                  },
+                });
+                await tx.inventoryTransaction.create({
+                  data: {
+                    inventoryId: invRow.id,
+                    type: InventoryTransactionType.CANCELLATION_RESTORATION,
+                    quantity: item.quantity,
+                    balanceAfter: invRow.stockQuantity,
+                    reason: `Restored from cancelled order ${order.orderNumber}`,
+                    referenceId: order.id,
+                    actorId: adminId,
+                  },
+                });
+              }
+            }
+            stockRestored = true;
+          }
+        } else {
+          const updated = await tx.order.updateMany({
+            where: { id: orderId, status: order.status },
+            data: { status: status as OrderStatus },
+          });
+          if (updated.count === 0) {
+            return { kind: "CONFLICT" as const };
           }
         }
-        stockRestored = true;
-      }
 
-      await tx.order.update({
-        where: { id: orderId },
-        data: { status: status as OrderStatus, stockRestored },
-      });
+        await tx.auditLog.create({
+          data: {
+            actorId: adminId,
+            action: `ORDER_STATUS_${status}`,
+            entityType: "Order",
+            entityId: order.id,
+            details: {
+              orderNumber: order.orderNumber,
+              fromStatus: order.status,
+              stockRestored,
+            },
+          },
+        });
+        return { kind: "OK" as const };
+      },
+      { maxWait: 10_000, timeout: 15_000 }
+    );
 
-      await tx.auditLog.create({
-        data: {
-          actorId: adminId,
-          action: `ORDER_STATUS_${status}`,
-          entityType: "Order",
-          entityId: order.id,
-          details: { orderNumber: order.orderNumber, stockRestored },
-        },
-      });
-      return { ok: true };
-    });
+    invalidateCatalogCache();
+
+    if (txResult.kind === "NOT_FOUND") {
+      throw new HttpError("Order not found.", 404);
+    }
+    if (txResult.kind === "INVALID_TRANSITION") {
+      throw new HttpError(
+        `Invalid order status transition from ${txResult.from} to ${txResult.to}. Verify payment first.`,
+        409
+      );
+    }
+    if (txResult.kind === "UNPAID_ORDER") {
+      throw new HttpError(
+        "Cannot confirm or process an order without verified payment.",
+        409
+      );
+    }
+    if (txResult.kind === "CONFLICT") {
+      throw new HttpError(
+        "Order status changed concurrently. Please refresh and retry.",
+        409
+      );
+    }
+    return { ok: true };
   }
 
   return mutateLocalStore((db) => {
@@ -1642,45 +1739,80 @@ export async function adjustInventoryAdmin(
 ) {
   await maybeReleaseExpiredReservations(30);
   if (await isDatabaseAvailable()) {
-    return prisma.$transaction(async (tx) => {
-      const inv = await tx.inventory.findUnique({
-        where: { productId: input.productId },
-      });
-      if (!inv) throw new Error("Inventory record not found.");
-      const newBalance = inv.stockQuantity + input.delta;
-      if (newBalance < 0) {
-        throw new Error("Stock cannot become negative.");
-      }
-      const threshold = input.lowStockThreshold ?? inv.lowStockThreshold;
-      await tx.inventory.update({
-        where: { id: inv.id },
-        data: { stockQuantity: newBalance, lowStockThreshold: threshold },
-      });
-      await tx.product.update({
-        where: { id: input.productId },
-        data: { availabilityStatus: computeAvailability(newBalance, threshold) },
-      });
-      await tx.inventoryTransaction.create({
-        data: {
-          inventoryId: inv.id,
-          type: InventoryTransactionType.MANUAL_ADJUSTMENT,
-          quantity: input.delta,
-          balanceAfter: newBalance,
-          reason: input.reason,
-          actorId: adminId,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          actorId: adminId,
-          action: "INVENTORY_ADJUSTMENT",
-          entityType: "Product",
-          entityId: input.productId,
-          details: { delta: input.delta, balanceAfter: newBalance, reason: input.reason },
-        },
-      });
-      return { stockQuantity: newBalance };
-    });
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const updatedRows = await tx.$queryRaw<
+          {
+            id: string;
+            stockQuantity: number;
+            reservedQuantity: number;
+            lowStockThreshold: number;
+          }[]
+        >`
+          UPDATE "Inventory"
+          SET "stockQuantity" = "stockQuantity" + ${input.delta},
+              "lowStockThreshold" = COALESCE(${input.lowStockThreshold ?? null}::int, "lowStockThreshold"),
+              "updatedAt" = NOW()
+          WHERE "productId" = ${input.productId}
+            AND ("stockQuantity" + ${input.delta}) >= 0
+            AND ("stockQuantity" + ${input.delta}) >= "reservedQuantity"
+          RETURNING "id", "stockQuantity", "reservedQuantity", "lowStockThreshold"
+        `;
+        const invRow = updatedRows[0];
+        if (!invRow) {
+          const exists = await tx.inventory.findUnique({
+            where: { productId: input.productId },
+            select: { stockQuantity: true, reservedQuantity: true },
+          });
+          if (!exists) {
+            throw new HttpError("Inventory record not found.", 404);
+          }
+          throw new HttpError(
+            `Adjustment rejected: stock (${exists.stockQuantity}) cannot drop below 0 or reserved quantity (${exists.reservedQuantity}).`,
+            409
+          );
+        }
+
+        const newBalance = invRow.stockQuantity;
+        await tx.product.update({
+          where: { id: input.productId },
+          data: {
+            availabilityStatus: computeAvailability(
+              newBalance,
+              invRow.lowStockThreshold
+            ),
+          },
+        });
+        await tx.inventoryTransaction.create({
+          data: {
+            inventoryId: invRow.id,
+            type: InventoryTransactionType.MANUAL_ADJUSTMENT,
+            quantity: input.delta,
+            balanceAfter: newBalance,
+            reason: input.reason,
+            actorId: adminId,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: adminId,
+            action: "INVENTORY_ADJUSTMENT",
+            entityType: "Product",
+            entityId: input.productId,
+            details: {
+              delta: input.delta,
+              balanceAfter: newBalance,
+              reservedQuantity: invRow.reservedQuantity,
+              reason: input.reason,
+            },
+          },
+        });
+        return { stockQuantity: newBalance };
+      },
+      { maxWait: 10_000, timeout: 15_000 }
+    );
+    invalidateCatalogCache();
+    return result;
   }
 
   return mutateLocalStore((db) => {

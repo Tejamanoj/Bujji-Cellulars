@@ -508,3 +508,20 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([createdAt])
 }
+
+model UploadedAsset {
+  id           String   @id @default(cuid())
+  ownerId      String?
+  folder       String
+  publicId     String?
+  deliveryType String   @default("upload")
+  format       String
+  version      Int?
+  resourceUrl  String
+  sizeBytes    Int
+  isPrivate    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([ownerId])
+  @@index([folder])
+}

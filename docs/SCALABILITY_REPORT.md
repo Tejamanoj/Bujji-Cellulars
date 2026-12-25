@@ -148,6 +148,17 @@ Header inspection on `https://bujji-cellulars.vercel.app/` revealed two primary 
 - **Fail-Closed Cron Cleanup (`/api/cron/release-expired`)**: Rejects requests with `503` if `CRON_SECRET` is missing and `401` if bearer token mismatches.
 - **Corrected Sustained `k6` Script (`tests/k6-load.js`)**: Verified via `k6 inspect` — ramps `1m -> 50`, `1m -> 100`, sustains **100 VUs for 10 full minutes**, ramps `1m -> 0`; rejects placeholder URLs and live production URL unless `ALLOW_PROD=true`; tracks per-endpoint `Trend` metrics (`home_duration`, `catalog_duration`, `search_duration`, `product_duration`).
 
+### Live PostgreSQL Concurrency & Order Lifecycle Matrix (`tests/test-concurrency-matrix.ts`)
+Executed against live Neon PostgreSQL (all temporary test records auto-cleaned):
+| Scenario | Result |
+| --- | --- |
+| T1: 3× Simultaneous `VERIFY` on same valid order | `ok=1, rej=2, stock=3, reserved=0, txCount=1` (**PASS**) |
+| T2: Admin bypass payment (`PENDING_PAYMENT → SHIPPED`) | `blocked=true` (HTTP `409`) (**PASS**) |
+| T3: Manual adjust reducing stock below `reservedQuantity` | `blocked=true, stock=5, reserved=3` (HTTP `409`) (**PASS**) |
+| T4: 3× Simultaneous `CANCELLED` on confirmed order | `stock=6, restoreTxCount=1` (**PASS**) |
+| T5: Simultaneous checkout vs. manual stock reduction | `stock=1, reserved=0, invariantOk=true` (**PASS**) |
+| T6: 2× Simultaneous expiry cleanup on same order | `c1=0, c2=1, stock=5, reserved=0` (**PASS**) |
+
 ### Verified vs. Pending Production Readiness
 - **Verified**:
   - **Cloudinary Live Connectivity**: Upload, HTTP `200` delivery via `res.cloudinary.com`, and cleanup verified against `.env` credentials (`CLOUDINARY_OK status=200 host=res.cloudinary.com`).
