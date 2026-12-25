@@ -18,7 +18,7 @@ const SERVICE_LINKS = [
   { label: "Book Mobile Repair", href: "/repairs" },
   { label: "Track Repair Status", href: "/repairs#track" },
   { label: "My Orders", href: "/account" },
-  { label: "Admin Portal", href: "/admin/dashboard" },
+  { label: "Admin Portal", href: "/admin/login" },
 ];
 
 export function Footer() {

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Menu, Search, ShoppingBag, User } from "lucide-react";
+import { Menu, Search, ShieldCheck, ShoppingBag, User } from "lucide-react";
 import { SearchModal } from "@/components/navigation/SearchModal";
 import { MobileMenu } from "@/components/navigation/MobileMenu";
 import { useCart } from "@/components/cart/CartProvider";
@@ -81,6 +81,15 @@ export function Navbar() {
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111827] transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB]"
             >
               <User className="h-4 w-4" />
+            </Link>
+
+            <Link
+              href="/admin/login"
+              aria-label="Admin portal"
+              title="Admin Portal"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+            >
+              <ShieldCheck className="h-4 w-4" />
             </Link>
 
             <Link

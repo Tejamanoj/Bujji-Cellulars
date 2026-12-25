@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { X, ChevronRight, Wrench, User, ShoppingBag } from "lucide-react";
+import { X, ChevronRight, Wrench, User, ShoppingBag, ShieldCheck } from "lucide-react";
 import { EASE_SMOOTH } from "@/components/ui/MotionPrimitives";
 
 interface MobileMenuProps {
@@ -79,6 +79,15 @@ export function MobileMenu({ open, onClose, navLinks }: MobileMenuProps) {
               >
                 <Wrench className="h-4 w-4 text-[#2563EB]" />
                 Book Mobile Repair
+              </Link>
+
+              <Link
+                href="/admin/login"
+                onClick={onClose}
+                className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-3 text-sm font-medium text-[#111827] hover:border-[#2563EB]/40 hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+              >
+                <ShieldCheck className="h-4 w-4 text-[#2563EB]" />
+                Admin Portal
               </Link>
             </nav>
 
