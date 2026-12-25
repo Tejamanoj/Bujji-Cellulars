@@ -22,6 +22,29 @@
     Cache-Control = "no-cache, no-store, must-revalidate"
     Service-Worker-Allowed = "/"
 
+# Edge-cache strictly public storefront HTML for fast page switching
+[[headers]]
+  for = "/"
+  [headers.values]
+    Netlify-CDN-Cache-Control = "public, s-maxage=120, stale-while-revalidate=600"
+
+[[headers]]
+  for = "/shop"
+  [headers.values]
+    Netlify-CDN-Cache-Control = "public, s-maxage=120, stale-while-revalidate=600"
+
+[[headers]]
+  for = "/products/*"
+  [headers.values]
+    Netlify-CDN-Cache-Control = "public, s-maxage=120, stale-while-revalidate=600"
+
+[[headers]]
+  for = "/repairs"
+  [headers.values]
+    Netlify-CDN-Cache-Control = "public, s-maxage=120, stale-while-revalidate=600"
+
+# Never cache private/authenticated pages or APIs
+
 [[headers]]
   for = "/admin/*"
   [headers.values]

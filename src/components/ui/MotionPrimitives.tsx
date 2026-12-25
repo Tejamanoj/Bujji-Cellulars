@@ -26,8 +26,8 @@ export function ScrollReveal({
     <motion.div
       initial={{ opacity: 0, y }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: 0.35, delay, ease: EASE_SMOOTH }}
+      viewport={{ once: true, amount: 0.1 }}
+      transition={{ duration: 0.2, delay, ease: EASE_SMOOTH }}
       className={className}
       {...props}
     >
@@ -44,7 +44,7 @@ export function HoverLiftCard({
   return (
     <motion.div
       whileHover={{ y: -4 }}
-      transition={{ duration: 0.22, ease: EASE_SMOOTH }}
+      transition={{ duration: 0.14, ease: EASE_SMOOTH }}
       className={className}
       {...props}
     >

@@ -14,6 +14,7 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import { clearAdminClientCache } from "@/components/admin/useAdminState";
 
 const ADMIN_NAV = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
@@ -34,6 +35,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   const handleLogout = async () => {
+    clearAdminClientCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/admin/login");
   };
