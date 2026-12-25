@@ -1,4 +1,4 @@
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { inventoryAdjustSchema } from "@/lib/validations/schemas";
@@ -11,6 +11,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const parsed = inventoryAdjustSchema.parse(body);
     const result = await adjustInventoryAdmin(parsed, admin.userId);
+    revalidateTag("products", "max");
     revalidatePath("/");
     revalidatePath("/shop");
     return NextResponse.json(result);

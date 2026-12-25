@@ -1,7 +1,21 @@
 import { Suspense } from "react";
+import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import { getProductBySlug, listProducts } from "@/lib/data/store-service";
 import { ProductDetailClient } from "@/components/products/ProductDetailClient";
+
+async function getCachedProductWithRelated(slug: string) {
+  "use cache";
+  cacheTag("products");
+  cacheLife({ stale: 60, revalidate: 300, expire: 900 });
+  const product = await getProductBySlug(slug);
+  if (!product) {
+    return null;
+  }
+  const sameCategory = await listProducts({ category: product.categorySlug });
+  const related = sameCategory.filter((p) => p.id !== product.id).slice(0, 4);
+  return { product, related };
+}
 
 async function ProductContent({
   params,
@@ -9,14 +23,12 @@ async function ProductContent({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = await getProductBySlug(slug);
-  if (!product) {
+  const data = await getCachedProductWithRelated(slug);
+  if (!data) {
     notFound();
   }
-  const sameCategory = await listProducts({ category: product.categorySlug });
-  const related = sameCategory.filter((p) => p.id !== product.id).slice(0, 4);
 
-  return <ProductDetailClient product={product} related={related} />;
+  return <ProductDetailClient product={data.product} related={data.related} />;
 }
 
 export default function ProductDetailPage({

@@ -1,4 +1,4 @@
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
@@ -57,6 +57,7 @@ export async function PATCH(
         },
       });
       invalidateCatalogCache();
+      revalidateTag("products", "max");
       revalidatePath("/");
       revalidatePath("/shop");
       return NextResponse.json({ product: updated });
