@@ -281,6 +281,18 @@ export default function AccountPage() {
                 : "Create Account"}
             </Button>
           </form>
+
+          <div className="mt-5 border-t border-[#E5E7EB] pt-4 text-center">
+            <p className="text-xs text-[#64748B]">
+              Are you an admin?{" "}
+              <Link
+                href="/admin/login"
+                className="font-semibold text-[#2563EB] hover:underline"
+              >
+                Sign in to Admin Dashboard →
+              </Link>
+            </p>
+          </div>
         </div>
       </div>
     );
