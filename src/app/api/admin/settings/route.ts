@@ -1,3 +1,4 @@
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
@@ -57,6 +58,8 @@ export async function PATCH(req: Request) {
         }),
       ]);
       invalidateCatalogCache();
+      revalidateTag("store-settings", "max");
+      revalidatePath("/", "layout");
       return NextResponse.json(
         { settings: parsed },
         { headers: { "Cache-Control": "private, no-store, max-age=0" } }
@@ -67,6 +70,8 @@ export async function PATCH(req: Request) {
       db.settings = { ...parsed };
     });
     invalidateCatalogCache();
+    revalidateTag("store-settings", "max");
+    revalidatePath("/", "layout");
     return NextResponse.json(
       { settings: parsed },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } }

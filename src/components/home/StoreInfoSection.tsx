@@ -1,8 +1,19 @@
+import { cacheLife, cacheTag } from "next/cache";
 import { Clock, MapPin, Phone, ShieldCheck } from "lucide-react";
 import { ScrollReveal } from "@/components/ui/MotionPrimitives";
 import { ButtonLink } from "@/components/ui/Button";
+import { getStoreSettings } from "@/lib/data/store-service";
 
-export function StoreInfoSection() {
+async function loadPublicStoreInfoSettings() {
+  "use cache";
+  cacheTag("store-settings");
+  cacheLife({ stale: 60, revalidate: 60, expire: 300 });
+  return getStoreSettings();
+}
+
+export async function StoreInfoSection() {
+  const settings = await loadPublicStoreInfoSettings();
+
   return (
     <section className="bg-white py-16 sm:py-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -33,8 +44,7 @@ export function StoreInfoSection() {
                   Store Address
                 </h3>
                 <p className="mt-1 text-sm text-[#64748B]">
-                  Shop 12, Main Road, Electronic Plaza, Hyderabad, Telangana
-                  500001
+                  {settings.storeAddress}
                 </p>
               </div>
 
@@ -56,9 +66,9 @@ export function StoreInfoSection() {
                   Sales &amp; Repair Desk
                 </h3>
                 <p className="mt-1 text-sm text-[#64748B]">
-                  +91 98765 43210
+                  {settings.storePhone}
                   <br />
-                  support@bujjicellulars.in
+                  {settings.storeEmail}
                 </p>
               </div>
 

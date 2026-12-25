@@ -1,10 +1,19 @@
 import Image from "next/image";
 import Link from "next/link";
+import { cacheLife, cacheTag } from "next/cache";
 import {
   Mail,
   MapPin,
   Phone,
 } from "lucide-react";
+import { getStoreSettings } from "@/lib/data/store-service";
+
+async function loadPublicFooterSettings() {
+  "use cache";
+  cacheTag("store-settings");
+  cacheLife({ stale: 60, revalidate: 60, expire: 300 });
+  return getStoreSettings();
+}
 
 const SHOP_LINKS = [
   { label: "Smartphones", href: "/shop?category=smartphones" },
@@ -21,7 +30,10 @@ const SERVICE_LINKS = [
   { label: "Admin Portal", href: "/admin/login" },
 ];
 
-export function Footer() {
+export async function Footer() {
+  const settings = await loadPublicFooterSettings();
+  const cleanPhoneHref = `tel:${settings.storePhone.replace(/[^\d+]/g, "")}`;
+
   return (
     <footer className="border-t border-[#E5E7EB] bg-[#F4F6FA]">
       <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
@@ -132,27 +144,24 @@ export function Footer() {
             <ul className="space-y-3 text-sm text-[#64748B]">
               <li className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
-                <span>
-                  Shop 12, Main Road, Electronic Plaza, Hyderabad, Telangana
-                  500001
-                </span>
+                <span>{settings.storeAddress}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 shrink-0 text-[#2563EB]" />
                 <a
-                  href="tel:+919876543210"
+                  href={cleanPhoneHref}
                   className="hover:text-[#111827]"
                 >
-                  +91 98765 43210
+                  {settings.storePhone}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="h-4 w-4 shrink-0 text-[#2563EB]" />
                 <a
-                  href="mailto:support@bujjicellulars.in"
+                  href={`mailto:${settings.storeEmail}`}
                   className="hover:text-[#111827]"
                 >
-                  support@bujjicellulars.in
+                  {settings.storeEmail}
                 </a>
               </li>
             </ul>
