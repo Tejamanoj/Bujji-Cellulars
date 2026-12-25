@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { cacheLife } from "next/cache";
 import { HeroSection } from "@/components/home/HeroSection";
 import { CategoryGrid } from "@/components/home/CategoryGrid";
 import { ProductShowcaseSection } from "@/components/home/ProductShowcaseSection";
@@ -32,6 +33,8 @@ function toSummary(p: ProductRecord): ProductSummary {
 }
 
 async function LiveProductShowcases() {
+  "use cache";
+  cacheLife({ stale: 60, revalidate: 60, expire: 300 });
   const all = await listProducts();
 
   const smartphones = all

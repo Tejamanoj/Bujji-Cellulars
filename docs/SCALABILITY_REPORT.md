@@ -177,6 +177,48 @@ Executed against live Neon PostgreSQL (all temporary test records auto-cleaned):
 
 ---
 
+## 7. Sustained 10-Minute 100-VU Staging Load Test (`k6`)
+
+Staging Preview URL: `https://bujji-cellulars-9nzupvzns-tejamanojkumaramara-1862s-projects.vercel.app/`  
+Neon Staging Endpoint: `ep-lucky-smoke-bs1z3o4v-pooler.c-7.ap-southeast-1.aws.neon.tech` (isolated from production `ep-rough-sun-bssbn7o3-pooler...`)  
+Isolation Proof: Temporary marker product returned `200` on staging and `404` on production (`ISOLATION_VERIFIED=TRUE`, marker deleted).  
+Protection: Vercel Authentication kept ON; authorized via `x-vercel-protection-bypass`.  
+Load Profile: `1m -> 50 VUs`, `1m -> 100 VUs`, **`10m sustained @ 100 VUs`**, `1m -> 0 VUs` (`13m00.4s` total).
+
+### Overall Summary
+| Metric | Value | Target | Status |
+| --- | --- | --- | --- |
+| Total HTTP Requests | **`159,192`** | — | — |
+| Completed Iterations | **`39,798`** (`0` interrupted) | — | — |
+| Throughput | **`203.98 req/s`** | — | — |
+| Checks Succeeded | **`100.00%`** (`159,192 / 159,192`) | — | **PASS** |
+| HTTP Error Rate (`http_req_failed`) | **`0.00%`** (`0 / 159,192`) | `< 1.00%` | **PASS** |
+| Data Received / Sent | `11 GB` (`14 MB/s`) / `42 MB` (`54 kB/s`) | — | — |
+| Overall Avg / P50 / P90 / P95 / Max | `183.63ms` / `100.39ms` / `469.45ms` / **`626.59ms`** / `4.24s` | P95 `< 500ms` | APIs PASS; `/` SSR pulled overall P95 over |
+
+### Per-Endpoint Breakdown
+| Endpoint | Avg | P50 (med) | P90 | **P95** | Max | `< 500ms` Target |
+| --- | --- | --- | --- | --- | --- | --- |
+| `/api/products?page=1&limit=12` | `96.77ms` | `79.42ms` | `150.52ms` | **`205.28ms`** | `910.56ms` | **PASS (2.4× faster)** |
+| `/api/products?search=samsung` | `100.46ms` | `93.58ms` | `123.77ms` | **`157.54ms`** | `1.13s` | **PASS (3.2× faster)** |
+| `/api/products/iphone-16-pro-256gb` | `95.35ms` | `84.92ms` | `126.20ms` | **`150.16ms`** | `747.69ms` | **PASS (3.3× faster)** |
+| `/` (Homepage SSR HTML) | `441.93ms` | `378.00ms` | `709.31ms` | **`801.41ms`** | `4.24s` | **OVER** (fixed below with `'use cache'`) |
+
+### Root Cause & Fix Applied on `staging`
+- Header inspection of `/` showed `X-Nextjs-Prerender: 1` for the shell, but `LiveProductShowcases()` ran dynamically inside `<Suspense>` without `'use cache'`, streaming DB-backed HTML on every request.
+- Added `"use cache"` + `cacheLife({ stale: 60, revalidate: 60, expire: 300 })` to `LiveProductShowcases()` in `src/app/(store)/page.tsx` so public homepage showcases are cached via Next.js 16 Cache Components. Authoritative stock/price validation remains strictly server-side inside `placeOrderTransaction()`.
+
+### Staging Concurrency Matrix (`tests/test-concurrency-matrix.ts` + `tests/test-tx-expiry.ts`)
+- `T1 Double-Verify`: PASS (`ok=2 rej=1 stock=3 reserved=0 txCount=1`)
+- `T2 Bypass-Payment Guard`: PASS (`blocked=true`)
+- `T3 Manual Adjust Below Reserved`: PASS (`blocked=true stock=5 reserved=3`)
+- `T4 Triple-Cancel Confirmed`: PASS (`stock=6 restoreTxCount=1`)
+- `T5 Checkout vs Manual Adjust`: PASS (`stock=1 reserved=0 invariantOk=true`)
+- `T6 Idempotent Expiry Cleanup`: PASS (`c1=1 c2=0 stock=5 reserved=0`)
+- Expiry Rollback Race (`test-tx-expiry.ts`): PASS (`['ERR:409','ERR:409','ERR:409','OK:0','OK:0']`, `status=CANCELLED`, `stockQuantity=5`, `reservedQuantity=0`)
+
+---
+
 ## 5. Estimated Infrastructure Costs (100 Concurrent Users)
 
 - **Vercel (Hobby / Pro)**: \$0 (Hobby for early testing) or \$20/mo (Pro for production commercial SLA & team features).
