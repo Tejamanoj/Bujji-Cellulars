@@ -276,3 +276,7 @@ Target workload: **~100+ visitors/month, ~10 online orders/month, ~10 repair boo
 - `GET /api/cron/release-expired` → `503` (PASS — fails closed until `CRON_SECRET` is configured in Netlify)
 - `GET /api/uploads/repairs/test.png` → `403` (PASS — private upload folder protected)
 - **Repair photo viewer fixed**: `src/app/admin/repairs/page.tsx` now displays authenticated `repair.imageUrls` thumbnails with a mobile-friendly zoom modal preview and "Open Full" action.
+- **Server-side admin auth gate (`e05c47e`)**: Moved all 7 protected admin routes under `src/app/admin/(protected)/layout.tsx` (`export const instant = false`, `await requireAdmin()`), eliminating client-side admin layout flash and enforcing `Cache-Control: private, no-store` on `/admin/*`.
+- **Authenticated private image proxy (`84e6899`)**: Replaced private Cloudinary redirects with server-side streaming in `/api/uploads/asset/[id]` (no `Location` header, no exposed signed URLs, `401` unauthenticated, `403` wrong owner).
+- **Exposed repair asset remediation**: Renamed the affected Cloudinary `authenticated` repair asset `public_id` with `invalidate=true` and updated Neon `UploadedAsset` metadata in place (`id`, `ownerId`, and repair booking link preserved). Legacy DB audit confirmed `0` public Cloudinary URLs in `RepairBooking` or `Payment`.
+- **Scheduler cutover complete**: Removed `crons` from `vercel.json` so only Netlify Scheduled Functions (`0 */6 * * *`) triggers `/api/cron/release-expired`. Vercel remains available as a cold rollback without cron.

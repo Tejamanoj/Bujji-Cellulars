@@ -31,7 +31,10 @@
 
 - **Frontend**: Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS v4, Framer Motion, Lucide React
 - **Backend**: Next.js Route Handlers, Zod validation, `jose` (HS256 HTTP-only sessions), `bcryptjs`
-- **Database**: PostgreSQL with Prisma ORM (`prisma/schema.prisma`) + automatic local JSON fallback (`.data/store.json`) for zero-config local previews
+- **Hosting**: Netlify Free (`netlify.toml`, Node 22, `@netlify/plugin-nextjs`, scheduled cleanup function every 6 hours)
+- **Database**: Neon PostgreSQL with Prisma ORM (`prisma/schema.prisma`)
+- **Media & Email**: Cloudinary (public CDN for products, server-proxied `authenticated` delivery for private repair/payment images), Resend (`onboarding@resend.dev` testing sender until a custom domain is verified)
+- **Live Site**: https://bujji-cellulars.netlify.app/ (previous Vercel deployment retained as cold rollback without cron)
 
 ---
 
@@ -98,22 +101,25 @@ npm run db:seed
 
 See [`.env.example`](.env.example):
 
-- `DATABASE_URL` — PostgreSQL connection string
+- `DATABASE_URL` — Neon PostgreSQL pooled connection string
 - `AUTH_SECRET` — 32+ character random secret for signing HTTP-only JWT session cookies
+- `CRON_SECRET` — Strong random secret for `/api/cron/release-expired` (fail-closed)
 - `STORE_UPI_ID` / `STORE_UPI_NAME` — Merchant UPI details for QR checkout
-- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` — Optional image CDN (falls back to validated local uploads in `.data/uploads/`)
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` — Image storage (public CDN for products; authenticated server-side proxy for private repair/payment photos)
+- `RESEND_API_KEY`, `EMAIL_FROM` — Password reset emails (`onboarding@resend.dev` delivers only to your Resend signup email until a custom domain is verified)
+- `NEXT_PUBLIC_SITE_URL` — Optional site URL override (Netlify provides `URL` automatically)
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` — Reserved for future Razorpay integration
 
 ---
 
-## Admin Access & Demo Credentials
+## Admin Access & Security
 
-Open **`http://localhost:3000/admin/login`** (or click **Admin Portal** in the footer):
+Open **`/admin/login`** (or click the **Admin Portal** shield icon in the navbar / footer):
 
-- **Demo Admin**: `admin@bujjicellulars.in` / `Admin@12345`
-- **Demo Customer**: `customer@bujjicellulars.in` / `Customer@12345` (at `/account`)
-
-> **Important**: Change or rotate demo credentials and set a strong `AUTH_SECRET` before deploying to production. See [`docs/ADMIN_SETUP.md`](docs/ADMIN_SETUP.md).
+- Protected admin routes (`/admin/dashboard`, `/admin/products`, `/admin/inventory`, `/admin/orders`, `/admin/repairs`, `/admin/customers`, `/admin/settings`) enforce **server-side** `requireAdmin()` verification inside `src/app/admin/(protected)/layout.tsx` (`export const instant = false`, `Cache-Control: private, no-store`).
+- Supports **TOTP MFA** with single-use SHA-256 recovery codes (`SELECT ... FOR UPDATE`), global session invalidation via `User.sessionVersion`, and atomic single-use password reset tokens.
+- Private repair and payment images are proxied server-side via `/api/uploads/asset/[id]` — upstream signed Cloudinary URLs are never exposed to the client.
+- See [`docs/ADMIN_SETUP.md`](docs/ADMIN_SETUP.md) and [`docs/SCALABILITY_REPORT.md`](docs/SCALABILITY_REPORT.md).
 
 ---
 
