@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import type { RoleType } from "@/types/domain";
 
 export const SESSION_COOKIE_NAME = "bujji_session";
+export const MFA_CHALLENGE_COOKIE_NAME = "bujji_mfa_challenge";
 
 function getSecretKey(): Uint8Array {
   const secret =
@@ -98,6 +99,73 @@ export async function setSessionCookie(payload: SessionPayload): Promise<void> {
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE_NAME);
+}
+
+export interface MfaChallengePayload {
+  userId: string;
+  email: string;
+  name: string;
+  role: RoleType;
+  sessionVersion: number;
+  purpose: "mfa_challenge";
+}
+
+export async function createMfaChallengeToken(
+  payload: Omit<MfaChallengePayload, "purpose">
+): Promise<string> {
+  return new SignJWT({ ...payload, purpose: "mfa_challenge" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(getSecretKey());
+}
+
+export async function setMfaChallengeCookie(
+  payload: Omit<MfaChallengePayload, "purpose">
+): Promise<void> {
+  const token = await createMfaChallengeToken(payload);
+  const cookieStore = await cookies();
+  cookieStore.set(MFA_CHALLENGE_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 5,
+  });
+}
+
+export async function getMfaChallengeUser(): Promise<MfaChallengePayload | null> {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(MFA_CHALLENGE_COOKIE_NAME)?.value;
+    if (!token) return null;
+    const { payload } = await jwtVerify(token, getSecretKey());
+    if (
+      payload.purpose !== "mfa_challenge" ||
+      typeof payload.userId !== "string" ||
+      typeof payload.email !== "string" ||
+      typeof payload.name !== "string" ||
+      payload.role !== "ADMIN" ||
+      typeof payload.sessionVersion !== "number"
+    ) {
+      return null;
+    }
+    return {
+      userId: payload.userId,
+      email: payload.email,
+      name: payload.name,
+      role: payload.role,
+      sessionVersion: payload.sessionVersion,
+      purpose: "mfa_challenge",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function clearMfaChallengeCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(MFA_CHALLENGE_COOKIE_NAME);
 }
 
 export async function requireUser(): Promise<SessionPayload> {

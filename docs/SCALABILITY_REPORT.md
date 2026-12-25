@@ -207,6 +207,20 @@ Load Profile: `1m -> 50 VUs`, `1m -> 100 VUs`, **`10m sustained @ 100 VUs`**, `1
 ### Root Cause & Fix Applied on `staging`
 - Header inspection of `/` showed `X-Nextjs-Prerender: 1` for the shell, but `LiveProductShowcases()` ran dynamically inside `<Suspense>` without `'use cache'`, streaming DB-backed HTML on every request.
 - Added `"use cache"` + `cacheLife({ stale: 60, revalidate: 60, expire: 300 })` to `LiveProductShowcases()` in `src/app/(store)/page.tsx` so public homepage showcases are cached via Next.js 16 Cache Components. Authoritative stock/price validation remains strictly server-side inside `placeOrderTransaction()`.
+- Added `revalidatePath("/")` and `revalidatePath("/shop")` to `PATCH /api/admin/products/[id]` and `POST /api/admin/inventory` alongside `invalidateCatalogCache()` so price/stock updates immediately trigger cache revalidation.
+
+### Final Stabilization Verification (`staging`)
+- **Production Build (`prisma generate && next build`)**: **PASS** (`44/44` static/partial/dynamic routes compiled cleanly; `/` reports `Revalidate: 1m, Expire: 5m`; MFA routes `/api/auth/mfa/verify`, `/api/admin/security/mfa/enroll`, `/api/admin/security/mfa/confirm`, `/api/admin/security/mfa/disable` compiled cleanly).
+- **ESLint (`npm run lint`)**: **PASS** (`0` errors).
+- **Admin TOTP MFA & Two-Customer Ownership Integration Test (Neon Staging)**: **PASS**
+  - Verified TOTP secret enrollment, valid/invalid 6-digit token verification, single-use SHA-256 recovery code invalidation, and `sessionVersion` increment (`1 -> 2`).
+  - Verified `UploadedAsset` DB ownership isolates Customer A (allow) vs. Customer B (deny) and produces valid signed Cloudinary `authenticated` URLs.
+  - All temporary test records auto-deleted.
+- **Unresolved Metrics & Manual Verification Notes**:
+  - **P99 Latency & Steady-State Split**: Default `k6` stdout reports `avg`, `min`, `med`, `max`, `p(90)`, `p(95)` only; **P99** and ramp-up vs. steady-state window splits were not captured in the `13m00.4s` run.
+  - **Neon Database Utilization**: CPU and active connection pool metrics are not exposed via the app API and must be read from the Neon Console Monitoring tab during load testing.
+  - **Immutable Preview URL Note**: The tested URL (`bujji-cellulars-9nzupvzns...vercel.app`) served a cached pre-`162ffb2` build (`Age: 3813`). Retest against the latest `staging` branch Preview URL after pushing to measure the new `1m/5m` homepage cache.
+  - **Manual Browser Checks Still Pending**: Two-browser password rotation test (Chrome + Incognito), live two-customer HTTP upload/download test against a deployed preview, Cloudinary asset persistence across a Vercel redeploy, and rotating the exposed staging DB password + Vercel bypass secret.
 
 ### Staging Concurrency Matrix (`tests/test-concurrency-matrix.ts` + `tests/test-tx-expiry.ts`)
 - `T1 Double-Verify`: PASS (`ok=2 rej=1 stock=3 reserved=0 txCount=1`)

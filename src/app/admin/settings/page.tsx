@@ -8,6 +8,7 @@ import {
   KeyRound,
   RefreshCw,
   Settings,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { StoreSettingsRecord } from "@/types/domain";
@@ -39,6 +40,68 @@ export default function AdminSettingsPage() {
 
   const [cleaning, setCleaning] = useState(false);
   const [cleanupMsg, setCleanupMsg] = useState("");
+
+  const [mfaQr, setMfaQr] = useState("");
+  const [mfaSecret, setMfaSecret] = useState("");
+  const [mfaVerifyCode, setMfaVerifyCode] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaMsg, setMfaMsg] = useState("");
+  const [mfaErr, setMfaErr] = useState("");
+
+  const handleStartMfa = async () => {
+    setMfaErr("");
+    setMfaMsg("");
+    setRecoveryCodes([]);
+    setMfaBusy(true);
+    try {
+      const res = await fetch("/api/admin/security/mfa/enroll", {
+        method: "POST",
+      });
+      const data = (await res.json()) as {
+        qrDataUrl?: string;
+        secret?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setMfaErr(data.error || "Unable to start MFA enrollment.");
+      } else {
+        setMfaQr(data.qrDataUrl || "");
+        setMfaSecret(data.secret || "");
+      }
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleConfirmMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMfaErr("");
+    setMfaMsg("");
+    setMfaBusy(true);
+    try {
+      const res = await fetch("/api/admin/security/mfa/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: mfaVerifyCode }),
+      });
+      const data = (await res.json()) as {
+        recoveryCodes?: string[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setMfaErr(data.error || "Invalid 6-digit code.");
+      } else {
+        setMfaMsg("Two-factor authentication is now enabled. Save your recovery codes!");
+        setRecoveryCodes(data.recoveryCodes || []);
+        setMfaQr("");
+        setMfaSecret("");
+        setMfaVerifyCode("");
+      }
+    } finally {
+      setMfaBusy(false);
+    }
+  };
 
   useEffect(() => {
     fetch("/api/admin/settings")
@@ -357,6 +420,84 @@ export default function AdminSettingsPage() {
           {rotatingPw ? "Rotating..." : "Update Admin Password"}
         </Button>
       </form>
+
+      {/* Two-Factor Authentication (TOTP MFA) */}
+      <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-5 w-5 text-[#2563EB]" />
+          <h2 className="text-lg font-bold text-[#111827]">
+            Two-Factor Authentication (TOTP MFA)
+          </h2>
+        </div>
+        <p className="text-xs text-[#64748B]">
+          Protect your admin dashboard with Google Authenticator, Authy, or any
+          TOTP app. Once enabled, full admin sessions are only issued after MFA
+          verification succeeds.
+        </p>
+
+        {!mfaQr && recoveryCodes.length === 0 && (
+          <Button type="button" variant="secondary" disabled={mfaBusy} onClick={handleStartMfa}>
+            {mfaBusy ? "Preparing..." : "Enable / Rotate Authenticator App"}
+          </Button>
+        )}
+
+        {mfaQr && (
+          <form onSubmit={handleConfirmMfa} className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={mfaQr} alt="TOTP QR Code" className="h-44 w-44 rounded-xl border border-[#E5E7EB] bg-white p-2" />
+              <div className="space-y-2 text-xs text-[#111827]">
+                <p className="font-semibold">1. Scan this QR code in your authenticator app.</p>
+                <p className="text-[#64748B]">
+                  Manual key: <code className="rounded bg-white px-2 py-0.5 font-mono">{mfaSecret}</code>
+                </p>
+                <p className="font-semibold pt-2">2. Enter the 6-digit code to activate:</p>
+                <div className="flex gap-2">
+                  <input
+                    required
+                    value={mfaVerifyCode}
+                    onChange={(e) => setMfaVerifyCode(e.target.value)}
+                    placeholder="123456"
+                    maxLength={6}
+                    className="h-10 w-36 rounded-xl border border-[#E5E7EB] bg-white px-3 text-center font-mono text-sm tracking-widest focus:border-[#2563EB] focus:outline-none"
+                  />
+                  <Button type="submit" disabled={mfaBusy}>
+                    {mfaBusy ? "Checking..." : "Activate MFA"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {recoveryCodes.length > 0 && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+            <p className="text-xs font-bold text-amber-900">
+              Save these one-time recovery codes now (they will not be shown again):
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {recoveryCodes.map((c) => (
+                <code key={c} className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-center font-mono text-xs font-semibold text-[#111827]">
+                  {c}
+                </code>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {mfaErr && (
+          <p className="flex items-center gap-2 text-xs font-medium text-red-600">
+            <AlertCircle className="h-4 w-4" />
+            {mfaErr}
+          </p>
+        )}
+        {mfaMsg && (
+          <p className="flex items-center gap-2 text-xs font-medium text-emerald-700">
+            <CheckCircle2 className="h-4 w-4" />
+            {mfaMsg}
+          </p>
+        )}
+      </div>
 
       {/* On-Demand Inventory Reservation Cleanup */}
       <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-3">

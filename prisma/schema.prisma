@@ -97,6 +97,9 @@ model User {
   name                  String
   passwordHash          String
   sessionVersion        Int                    @default(1)
+  mfaEnabled            Boolean                @default(false)
+  mfaSecret             String?
+  mfaRecoveryCodes      Json?
   roleId                String
   role                  Role                   @relation(fields: [roleId], references: [id])
   isActive              Boolean                @default(true)
