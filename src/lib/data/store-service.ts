@@ -14,6 +14,7 @@ import { isDatabaseAvailable, prisma } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { HttpError } from "@/lib/api-helpers";
 import { mutateLocalStore, readLocalStore } from "@/lib/data/local-store";
+import { normalizeUpiReference } from "@/lib/validations/schemas";
 import type {
   AuditLogRecord,
   CategoryRecord,
@@ -21,6 +22,7 @@ import type {
   CustomizationRecord,
   InventoryTransactionRecord,
   OrderRecord,
+  PaymentHistoryEntry,
   ProductRecord,
   RepairBookingRecord,
   StoreSettingsRecord,
@@ -66,6 +68,11 @@ export async function releaseExpiredReservations(
           status: OrderStatus.PENDING_PAYMENT,
           stockDeducted: false,
           createdAt: { lt: cutoff },
+          payment: {
+            method: PaymentMethod.UPI_QR,
+            status: PaymentStatus.AWAITING_PAYMENT,
+            screenshotUrl: null,
+          },
         },
         include: { items: true },
         take: 50,
@@ -78,10 +85,15 @@ export async function releaseExpiredReservations(
             id: order.id,
             status: OrderStatus.PENDING_PAYMENT,
             stockDeducted: false,
+            payment: {
+              method: PaymentMethod.UPI_QR,
+              status: PaymentStatus.AWAITING_PAYMENT,
+              screenshotUrl: null,
+            },
           },
           data: {
             status: OrderStatus.CANCELLED,
-            cancellationReason: `Reservation expired after ${maxAgeMinutes} minutes without payment verification`,
+            cancellationReason: `Reservation expired after ${maxAgeMinutes} minutes without payment proof`,
           },
         });
         if (transitioned.count === 0) continue;
@@ -118,6 +130,31 @@ export async function releaseExpiredReservations(
   if (releasedCount > 0) {
     invalidateCatalogCache();
   }
+
+  // Flag submitted payment claims that have waited > 48h without admin action so
+  // inventory is never silently forgotten while preserving potential payment proof.
+  const staleClaimCutoff = new Date(Date.now() - 48 * 60 * 60_000);
+  const staleClaims = await prisma.payment.findMany({
+    where: {
+      method: PaymentMethod.UPI_QR,
+      status: PaymentStatus.PENDING_VERIFICATION,
+      submittedAt: { lt: staleClaimCutoff },
+    },
+    select: { id: true, orderId: true },
+    take: 25,
+  });
+  for (const claim of staleClaims) {
+    await prisma.auditLog.create({
+      data: {
+        actorId: actorId ?? null,
+        action: "STALE_PAYMENT_CLAIM_NEEDS_REVIEW",
+        entityType: "Order",
+        entityId: claim.orderId,
+        details: { paymentId: claim.id, ageHours: 48 },
+      },
+    });
+  }
+
   return releasedCount;
 }
 
@@ -257,6 +294,18 @@ export async function getStoreSettings(): Promise<StoreSettingsRecord> {
         storeName: s.storeName,
         upiId: s.upiId,
         upiDisplayName: s.upiDisplayName,
+        upiEnabled: s.upiEnabled,
+        codEnabled: s.codEnabled,
+        paymentInstructions: s.paymentInstructions,
+        maxCodAmount: Number(s.maxCodAmount.toString()),
+        codFee: Number(s.codFee.toString()),
+        codEligibleLocations: s.codEligibleLocations,
+        instagramUrl: s.instagramUrl,
+        instagramEnabled: s.instagramEnabled,
+        facebookUrl: s.facebookUrl,
+        facebookEnabled: s.facebookEnabled,
+        youtubeUrl: s.youtubeUrl,
+        youtubeEnabled: s.youtubeEnabled,
         freeDeliveryAbove: Number(s.freeDeliveryAbove.toString()),
         standardDeliveryFee: Number(s.standardDeliveryFee.toString()),
         storeAddress: s.storeAddress,
@@ -590,8 +639,11 @@ export async function getCustomerAccountData(userId: string) {
         status: o.status,
         subtotal: Number(o.subtotal.toString()),
         deliveryFee: Number(o.deliveryFee.toString()),
+        codFee: Number(o.codFee.toString()),
         discountAmount: Number(o.discountAmount.toString()),
         totalAmount: Number(o.totalAmount.toString()),
+        paymentUpiId: o.paymentUpiId,
+        paymentUpiName: o.paymentUpiName,
         couponCode: o.coupon?.code || null,
         cancellationReason: o.cancellationReason,
         stockDeducted: o.stockDeducted,
@@ -615,6 +667,17 @@ export async function getCustomerAccountData(userId: string) {
               amount: Number(o.payment.amount.toString()),
               upiReference: o.payment.upiReference,
               screenshotUrl: o.payment.screenshotUrl,
+              submittedAt: o.payment.submittedAt?.toISOString() || null,
+              rejectionReason: o.payment.rejectionReason,
+              refundReason: o.payment.refundReason,
+              refundAmount: o.payment.refundAmount
+                ? Number(o.payment.refundAmount.toString())
+                : null,
+              refundReference: o.payment.refundReference,
+              refundedAt: o.payment.refundedAt?.toISOString() || null,
+              history: Array.isArray(o.payment.history)
+                ? (o.payment.history as unknown as NonNullable<OrderRecord["payment"]>["history"])
+                : [],
               verifiedAt: o.payment.verifiedAt?.toISOString() || null,
               verificationNotes: o.payment.verificationNotes,
             }
@@ -797,9 +860,10 @@ export async function placeOrderTransaction(
     customerEmail: string;
     customerPhone: string;
     fulfillmentType: "HOME_DELIVERY" | "STORE_PICKUP";
+    paymentMethod?: "UPI_QR" | "CASH_ON_DELIVERY";
     shippingAddress?: Record<string, string>;
     couponCode?: string;
-    upiReference: string;
+    upiReference?: string;
     screenshotUrl?: string;
     items: {
       productId?: string;
@@ -811,21 +875,34 @@ export async function placeOrderTransaction(
   userId?: string
 ): Promise<OrderRecord> {
   const settings = await getStoreSettings();
+  const paymentMethod = input.paymentMethod || "UPI_QR";
+  const normalizedRef = normalizeUpiReference(input.upiReference);
+
+  if (paymentMethod === "UPI_QR" && settings.upiEnabled === false) {
+    throw new HttpError("UPI payment is currently disabled. Please choose another method.", 400);
+  }
+  if (paymentMethod === "CASH_ON_DELIVERY" && settings.codEnabled === false) {
+    throw new HttpError("Cash on Delivery is currently disabled.", 400);
+  }
+
   await maybeReleaseExpiredReservations(30);
   const orderNumber = `BC-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
   if (await isDatabaseAvailable()) {
     const result = await prisma.$transaction(async (tx) => {
-      if (input.upiReference) {
+      if (paymentMethod === "UPI_QR" && normalizedRef) {
         const dup = await tx.payment.findFirst({
           where: {
-            upiReference: input.upiReference,
+            upiReference: normalizedRef,
             status: { not: PaymentStatus.REJECTED },
           },
           select: { id: true },
         });
         if (dup) {
-          throw new Error("A payment with this UPI reference (UTR) already exists.");
+          throw new HttpError(
+            "A payment with this UPI reference (UTR) already exists.",
+            409
+          );
         }
       }
       let subtotal = 0;
@@ -933,7 +1010,76 @@ export async function placeOrderTransaction(
           ? 0
           : settings.standardDeliveryFee;
 
-      const totalAmount = Math.max(0, subtotal - discountAmount + deliveryFee);
+      const codFee =
+        paymentMethod === "CASH_ON_DELIVERY" ? Number(settings.codFee ?? 0) : 0;
+
+      const totalAmount = Math.max(
+        0,
+        subtotal - discountAmount + deliveryFee + codFee
+      );
+
+      // Server-side COD eligibility checks
+      if (paymentMethod === "CASH_ON_DELIVERY") {
+        const maxCod = Number(settings.maxCodAmount ?? 25000);
+        if (totalAmount > maxCod) {
+          throw new HttpError(
+            `Cash on Delivery is available up to ₹${maxCod.toLocaleString("en-IN")}. Please choose UPI payment.`,
+            400
+          );
+        }
+        const eligibleRaw = (settings.codEligibleLocations || "").trim();
+        if (input.fulfillmentType === "HOME_DELIVERY") {
+          if (eligibleRaw.length === 0) {
+            throw new HttpError(
+              "Cash on Delivery locations have not been configured yet. Please choose UPI payment or Store Pickup.",
+              400
+            );
+          }
+          const allowedPins = eligibleRaw
+            .split(/[,\n]+/)
+            .map((p) => p.trim().toLowerCase())
+            .filter(Boolean);
+          const customerPin = (input.shippingAddress?.postalCode || "")
+            .trim()
+            .toLowerCase();
+          const customerCity = (input.shippingAddress?.city || "")
+            .trim()
+            .toLowerCase();
+          const match = allowedPins.some(
+            (entry) => entry === customerPin || entry === customerCity
+          );
+          if (!match) {
+            throw new HttpError(
+              "Cash on Delivery is not available for this delivery location / PIN code.",
+              400
+            );
+          }
+        }
+      }
+
+      const isCod = paymentMethod === "CASH_ON_DELIVERY";
+      const hasScreenshot = Boolean(input.screenshotUrl && input.screenshotUrl.trim());
+      const initialPaymentStatus = isCod
+        ? PaymentStatus.COD_PENDING
+        : hasScreenshot
+        ? PaymentStatus.PENDING_VERIFICATION
+        : PaymentStatus.AWAITING_PAYMENT;
+      const initialOrderStatus = isCod
+        ? OrderStatus.CONFIRMED
+        : OrderStatus.PENDING_PAYMENT;
+      const nowIso = new Date().toISOString();
+      const initialHistory: PaymentHistoryEntry[] = [
+        {
+          status: initialPaymentStatus,
+          note: isCod
+            ? "Cash on Delivery order placed"
+            : hasScreenshot
+            ? "Payment proof submitted with order"
+            : "Awaiting UPI payment and screenshot upload",
+          actorId: userId ?? null,
+          at: nowIso,
+        },
+      ];
 
       const created = await tx.order.create({
         data: {
@@ -944,22 +1090,27 @@ export async function placeOrderTransaction(
           customerPhone: input.customerPhone,
           fulfillmentType: input.fulfillmentType as FulfillmentType,
           shippingAddress: input.shippingAddress ?? undefined,
-          status: OrderStatus.PENDING_PAYMENT,
+          status: initialOrderStatus,
           subtotal,
           deliveryFee,
+          codFee,
           discountAmount,
           totalAmount,
+          paymentUpiId: isCod ? null : settings.upiId,
+          paymentUpiName: isCod ? null : settings.upiDisplayName,
           couponId,
           stockDeducted: false,
           stockRestored: false,
           items: { create: lineItems },
           payment: {
             create: {
-              method: PaymentMethod.UPI_QR,
-              status: PaymentStatus.PENDING_VERIFICATION,
+              method: isCod ? PaymentMethod.CASH_ON_DELIVERY : PaymentMethod.UPI_QR,
+              status: initialPaymentStatus,
               amount: totalAmount,
-              upiReference: input.upiReference,
-              screenshotUrl: input.screenshotUrl || null,
+              upiReference: isCod ? null : normalizedRef,
+              screenshotUrl: isCod ? null : input.screenshotUrl || null,
+              submittedAt: !isCod && hasScreenshot ? new Date() : null,
+              history: initialHistory as unknown as object,
             },
           },
         },
@@ -985,8 +1136,11 @@ export async function placeOrderTransaction(
         status: created.status,
         subtotal: Number(created.subtotal.toString()),
         deliveryFee: Number(created.deliveryFee.toString()),
+        codFee: Number(created.codFee.toString()),
         discountAmount: Number(created.discountAmount.toString()),
         totalAmount: Number(created.totalAmount.toString()),
+        paymentUpiId: created.paymentUpiId,
+        paymentUpiName: created.paymentUpiName,
         couponCode: couponCodeUsed,
         cancellationReason: created.cancellationReason,
         stockDeducted: created.stockDeducted,
@@ -1010,6 +1164,10 @@ export async function placeOrderTransaction(
               amount: Number(created.payment.amount.toString()),
               upiReference: created.payment.upiReference,
               screenshotUrl: created.payment.screenshotUrl,
+              submittedAt: created.payment.submittedAt?.toISOString() || null,
+              history: Array.isArray(created.payment.history)
+                ? (created.payment.history as unknown as PaymentHistoryEntry[])
+                : [],
               verifiedAt: null,
               verificationNotes: null,
             }
@@ -1167,6 +1325,7 @@ export async function requestOrderCancellation(
       shippingAddress: (updated.shippingAddress as Record<string, string>) || null,
       subtotal: Number(updated.subtotal.toString()),
       deliveryFee: Number(updated.deliveryFee.toString()),
+      codFee: Number(updated.codFee.toString()),
       discountAmount: Number(updated.discountAmount.toString()),
       totalAmount: Number(updated.totalAmount.toString()),
       couponCode: updated.coupon?.code || null,
@@ -1205,11 +1364,147 @@ export async function requestOrderCancellation(
   });
 }
 
+export async function submitOrderPaymentProof(
+  orderId: string,
+  input: { screenshotUrl: string; upiReference?: string | null },
+  userId?: string
+): Promise<{ ok: true }> {
+  const screenshotUrl = input.screenshotUrl.trim();
+  if (!screenshotUrl) {
+    throw new HttpError("Payment screenshot is required.", 400);
+  }
+  const normalizedRef = normalizeUpiReference(input.upiReference);
+
+  if (!(await isDatabaseAvailable())) {
+    throw new HttpError("Payment submission requires a live database connection.", 503);
+  }
+
+  // Verify UploadedAsset ownership & intended payment purpose when using /api/uploads/asset/<id>
+  if (screenshotUrl.startsWith("/api/uploads/asset/")) {
+    const assetId = screenshotUrl.replace("/api/uploads/asset/", "").split("?")[0];
+    const asset = await prisma.uploadedAsset.findUnique({ where: { id: assetId } });
+    if (!asset || !asset.isPrivate || asset.folder !== "payments") {
+      throw new HttpError("Invalid payment screenshot asset.", 400);
+    }
+    if (userId && asset.ownerId && asset.ownerId !== userId) {
+      throw new HttpError("You cannot attach another customer's payment screenshot.", 403);
+    }
+  }
+
+  const txResult = await prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: { payment: true },
+    });
+    if (!order || !order.payment) {
+      return { kind: "NOT_FOUND" as const };
+    }
+    if (order.userId && userId && order.userId !== userId) {
+      return { kind: "FORBIDDEN" as const };
+    }
+    if (order.payment.method !== PaymentMethod.UPI_QR) {
+      return { kind: "WRONG_METHOD" as const };
+    }
+    if (
+      order.status === OrderStatus.CANCELLED ||
+      order.payment.status === PaymentStatus.VERIFIED ||
+      order.payment.status === PaymentStatus.REFUNDED ||
+      order.payment.status === PaymentStatus.UNDER_INVESTIGATION
+    ) {
+      return { kind: "INVALID_STATE" as const };
+    }
+
+    if (normalizedRef) {
+      const dup = await tx.payment.findFirst({
+        where: {
+          upiReference: normalizedRef,
+          id: { not: order.payment.id },
+          status: { not: PaymentStatus.REJECTED },
+        },
+        select: { id: true },
+      });
+      if (dup) {
+        return { kind: "DUPLICATE_UTR" as const };
+      }
+    }
+
+    const existingHistory = Array.isArray(order.payment.history)
+      ? (order.payment.history as unknown as PaymentHistoryEntry[])
+      : [];
+    const nextHistory: PaymentHistoryEntry[] = [
+      ...existingHistory,
+      {
+        status: PaymentStatus.PENDING_VERIFICATION,
+        note: normalizedRef
+          ? `Payment screenshot submitted (UTR: ${normalizedRef})`
+          : "Payment screenshot submitted",
+        actorId: userId ?? null,
+        at: new Date().toISOString(),
+      },
+    ];
+
+    await tx.payment.update({
+      where: { id: order.payment.id },
+      data: {
+        status: PaymentStatus.PENDING_VERIFICATION,
+        screenshotUrl,
+        upiReference: normalizedRef ?? order.payment.upiReference,
+        submittedAt: new Date(),
+        rejectionReason: null,
+        history: nextHistory as unknown as object,
+      },
+    });
+    await tx.order.update({
+      where: { id: order.id },
+      data: { status: OrderStatus.PENDING_PAYMENT },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: userId ?? null,
+        action: "PAYMENT_PROOF_SUBMITTED",
+        entityType: "Order",
+        entityId: order.id,
+        details: { orderNumber: order.orderNumber, hasUtr: Boolean(normalizedRef) },
+      },
+    });
+
+    return { kind: "OK" as const };
+  });
+
+  if (txResult.kind === "NOT_FOUND") throw new HttpError("Order not found.", 404);
+  if (txResult.kind === "FORBIDDEN") throw new HttpError("Forbidden.", 403);
+  if (txResult.kind === "WRONG_METHOD") {
+    throw new HttpError("Payment proof upload applies only to UPI orders.", 400);
+  }
+  if (txResult.kind === "DUPLICATE_UTR") {
+    throw new HttpError("This UPI transaction reference (UTR) is already linked to another order.", 409);
+  }
+  if (txResult.kind === "INVALID_STATE") {
+    throw new HttpError(
+      "Payment proof cannot be resubmitted for this order's current status. Please contact the store.",
+      409
+    );
+  }
+  return { ok: true };
+}
+
 export async function verifyOrderPaymentAdmin(
   orderId: string,
-  action: "VERIFY" | "REJECT",
+  action:
+    | "VERIFY"
+    | "UNDER_INVESTIGATION"
+    | "REJECT"
+    | "REFUND_REQUIRED"
+    | "REFUNDED"
+    | "CASH_COLLECTED",
   notes: string,
-  adminId: string
+  adminId: string,
+  extra?: {
+    rejectionReason?: string;
+    refundReason?: string;
+    refundAmount?: number;
+    refundReference?: string;
+  }
 ) {
   if (await isDatabaseAvailable()) {
     const txResult = await prisma.$transaction(async (tx) => {
@@ -1220,6 +1515,132 @@ export async function verifyOrderPaymentAdmin(
       if (!order || !order.payment) {
         return { kind: "NOT_FOUND" as const };
       }
+
+      const appendHistory = (status: string, note: string): PaymentHistoryEntry[] => {
+        const existing = Array.isArray(order.payment?.history)
+          ? (order.payment.history as unknown as PaymentHistoryEntry[])
+          : [];
+        return [
+          ...existing,
+          { status, note, actorId: adminId, at: new Date().toISOString() },
+        ];
+      };
+
+      // Handle non-verification payment lifecycle actions first
+      if (action === "UNDER_INVESTIGATION") {
+        await tx.payment.update({
+          where: { id: order.payment.id },
+          data: {
+            status: PaymentStatus.UNDER_INVESTIGATION,
+            verificationNotes: notes || "Payment under bank verification investigation",
+            history: appendHistory(
+              PaymentStatus.UNDER_INVESTIGATION,
+              notes || "Marked under investigation by admin"
+            ) as unknown as object,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: adminId,
+            action: "PAYMENT_UNDER_INVESTIGATION",
+            entityType: "Order",
+            entityId: order.id,
+            details: { orderNumber: order.orderNumber, notes },
+          },
+        });
+        return { kind: "OK" as const };
+      }
+
+      if (action === "REFUND_REQUIRED") {
+        const reason = extra?.refundReason || notes || "Manual UPI refund required";
+        await tx.payment.update({
+          where: { id: order.payment.id },
+          data: {
+            status: PaymentStatus.REFUND_REQUIRED,
+            refundReason: reason,
+            history: appendHistory(
+              PaymentStatus.REFUND_REQUIRED,
+              reason
+            ) as unknown as object,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: adminId,
+            action: "PAYMENT_REFUND_REQUIRED",
+            entityType: "Order",
+            entityId: order.id,
+            details: { orderNumber: order.orderNumber, reason },
+          },
+        });
+        return { kind: "OK" as const };
+      }
+
+      if (action === "REFUNDED") {
+        if (order.payment.status === PaymentStatus.REFUNDED) {
+          return { kind: "CONFLICT" as const };
+        }
+        const refundAmount = Number(extra?.refundAmount ?? order.payment.amount.toString());
+        const refundRef = (extra?.refundReference || "").trim();
+        if (!refundRef) {
+          return { kind: "MISSING_REFUND_REF" as const };
+        }
+        await tx.payment.update({
+          where: { id: order.payment.id },
+          data: {
+            status: PaymentStatus.REFUNDED,
+            refundAmount,
+            refundReference: refundRef,
+            refundedAt: new Date(),
+            refundedById: adminId,
+            verificationNotes: notes || "Manual UPI refund confirmed",
+            history: appendHistory(
+              PaymentStatus.REFUNDED,
+              `Manual refund ₹${refundAmount} (Ref: ${refundRef})`
+            ) as unknown as object,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: adminId,
+            action: "PAYMENT_REFUNDED_MANUAL",
+            entityType: "Order",
+            entityId: order.id,
+            details: { orderNumber: order.orderNumber, refundAmount, refundRef },
+          },
+        });
+        return { kind: "OK" as const };
+      }
+
+      if (action === "CASH_COLLECTED") {
+        if (order.payment.method !== PaymentMethod.CASH_ON_DELIVERY) {
+          return { kind: "WRONG_METHOD" as const };
+        }
+        await tx.payment.update({
+          where: { id: order.payment.id },
+          data: {
+            status: PaymentStatus.CASH_COLLECTED,
+            verifiedById: adminId,
+            verifiedAt: new Date(),
+            verificationNotes: notes || "COD cash collected",
+            history: appendHistory(
+              PaymentStatus.CASH_COLLECTED,
+              notes || "Cash on Delivery payment collected"
+            ) as unknown as object,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: adminId,
+            action: "COD_CASH_COLLECTED",
+            entityType: "Order",
+            entityId: order.id,
+            details: { orderNumber: order.orderNumber, notes },
+          },
+        });
+        return { kind: "OK" as const };
+      }
+
       if (order.status === OrderStatus.CANCELLED) {
         return { kind: "ALREADY_CANCELLED" as const };
       }
@@ -1230,6 +1651,9 @@ export async function verifyOrderPaymentAdmin(
         action === "VERIFY" &&
         order.status === OrderStatus.PENDING_PAYMENT &&
         !order.stockDeducted &&
+        order.payment.method === PaymentMethod.UPI_QR &&
+        order.payment.status === PaymentStatus.AWAITING_PAYMENT &&
+        !order.payment.screenshotUrl &&
         Date.now() - order.createdAt.getTime() > 30 * 60_000
       ) {
         const transitioned = await tx.order.updateMany({
@@ -1268,36 +1692,16 @@ export async function verifyOrderPaymentAdmin(
       }
 
       if (action === "REJECT") {
-        const transitioned = await tx.order.updateMany({
-          where: {
-            id: order.id,
-            status: OrderStatus.PENDING_PAYMENT,
-            stockDeducted: false,
-          },
-          data: {
-            status: OrderStatus.CANCELLED,
-            cancellationReason: notes || "Payment rejected by admin",
-          },
-        });
-        if (transitioned.count === 0) {
-          return { kind: "CONFLICT" as const };
-        }
-        for (const item of order.items) {
-          if (!item.productId) continue;
-          await tx.$executeRaw`
-            UPDATE "Inventory"
-            SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
-                "updatedAt" = NOW()
-            WHERE "productId" = ${item.productId}
-          `;
-        }
+        const reason = extra?.rejectionReason || notes || "Payment proof could not be verified";
         await tx.payment.update({
           where: { id: order.payment.id },
           data: {
             status: PaymentStatus.REJECTED,
+            rejectionReason: reason,
             verifiedById: adminId,
             verifiedAt: new Date(),
-            verificationNotes: notes || "UPI reference mismatch",
+            verificationNotes: reason,
+            history: appendHistory(PaymentStatus.REJECTED, reason) as unknown as object,
           },
         });
         await tx.auditLog.create({
@@ -1306,7 +1710,7 @@ export async function verifyOrderPaymentAdmin(
             action: "PAYMENT_REJECTED",
             entityType: "Order",
             entityId: order.id,
-            details: { orderNumber: order.orderNumber, notes },
+            details: { orderNumber: order.orderNumber, reason },
           },
         });
         return { kind: "OK" as const };
@@ -1397,6 +1801,12 @@ export async function verifyOrderPaymentAdmin(
 
     if (txResult.kind === "NOT_FOUND") {
       throw new HttpError("Order or payment record not found.", 404);
+    }
+    if (txResult.kind === "MISSING_REFUND_REF") {
+      throw new HttpError("Refund transaction reference is required to mark as refunded.", 400);
+    }
+    if (txResult.kind === "WRONG_METHOD") {
+      throw new HttpError("Cash collected applies only to Cash on Delivery orders.", 400);
     }
     if (txResult.kind === "ALREADY_CANCELLED") {
       throw new HttpError(

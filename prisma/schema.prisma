@@ -31,15 +31,21 @@ enum OrderStatus {
 
 enum PaymentMethod {
   UPI_QR
+  CASH_ON_DELIVERY
   RAZORPAY
 }
 
 enum PaymentStatus {
+  AWAITING_PAYMENT
   PENDING_VERIFICATION
   VERIFIED
+  UNDER_INVESTIGATION
   REJECTED
   FAILED
+  REFUND_REQUIRED
   REFUNDED
+  COD_PENDING
+  CASH_COLLECTED
 }
 
 enum InventoryTransactionType {
@@ -328,8 +334,11 @@ model Order {
   status             OrderStatus     @default(PENDING_PAYMENT)
   subtotal           Decimal         @db.Decimal(12, 2)
   deliveryFee        Decimal         @default(0) @db.Decimal(12, 2)
+  codFee             Decimal         @default(0) @db.Decimal(12, 2)
   discountAmount     Decimal         @default(0) @db.Decimal(12, 2)
   totalAmount        Decimal         @db.Decimal(12, 2)
+  paymentUpiId       String?
+  paymentUpiName     String?
   couponId           String?
   coupon             Coupon?         @relation(fields: [couponId], references: [id], onDelete: SetNull)
   cancellationReason String?
@@ -377,6 +386,14 @@ model Payment {
   amount            Decimal       @db.Decimal(12, 2)
   upiReference      String?
   screenshotUrl     String?
+  submittedAt       DateTime?
+  rejectionReason   String?
+  refundReason      String?
+  refundAmount      Decimal?      @db.Decimal(12, 2)
+  refundReference   String?
+  refundedAt        DateTime?
+  refundedById      String?
+  history           Json?
   gatewayPaymentId  String?
   gatewayOrderId    String?
   verifiedById      String?
@@ -486,17 +503,29 @@ model Review {
 }
 
 model StoreSettings {
-  id                  String   @id @default("default")
-  storeName           String   @default("Bujji Cellulars")
-  upiId               String   @default("bujjicellulars@upi")
-  upiDisplayName      String   @default("Bujji Cellulars")
-  upiQrImageUrl       String?
-  freeDeliveryAbove   Decimal  @default(2000) @db.Decimal(12, 2)
-  standardDeliveryFee Decimal  @default(99) @db.Decimal(12, 2)
-  storeAddress        String   @default("Shop 12, Main Road, Electronic Plaza, Hyderabad, Telangana 500001")
-  storePhone          String   @default("+91 98765 43210")
-  storeEmail          String   @default("support@bujjicellulars.in")
-  updatedAt           DateTime @updatedAt
+  id                   String   @id @default("default")
+  storeName            String   @default("Bujji Cellulars")
+  upiId                String   @default("bujjicellulars@upi")
+  upiDisplayName       String   @default("Bujji Cellulars")
+  upiQrImageUrl        String?
+  upiEnabled           Boolean  @default(true)
+  codEnabled           Boolean  @default(true)
+  paymentInstructions  String?
+  maxCodAmount         Decimal  @default(25000) @db.Decimal(12, 2)
+  codFee               Decimal  @default(0) @db.Decimal(12, 2)
+  codEligibleLocations String?
+  instagramUrl         String?
+  instagramEnabled     Boolean  @default(false)
+  facebookUrl          String?
+  facebookEnabled      Boolean  @default(false)
+  youtubeUrl           String?
+  youtubeEnabled       Boolean  @default(false)
+  freeDeliveryAbove    Decimal  @default(2000) @db.Decimal(12, 2)
+  standardDeliveryFee  Decimal  @default(99) @db.Decimal(12, 2)
+  storeAddress         String   @default("Shop 12, Main Road, Electronic Plaza, Hyderabad, Telangana 500001")
+  storePhone           String   @default("+91 98765 43210")
+  storeEmail           String   @default("support@bujjicellulars.in")
+  updatedAt            DateTime @updatedAt
 }
 
 model AuditLog {

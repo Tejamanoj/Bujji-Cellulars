@@ -13,12 +13,26 @@ export type OrderStatus =
   | "CANCELLATION_REQUESTED"
   | "CANCELLED";
 
+export type PaymentMethod = "UPI_QR" | "CASH_ON_DELIVERY" | "RAZORPAY";
+
 export type PaymentStatus =
+  | "AWAITING_PAYMENT"
   | "PENDING_VERIFICATION"
   | "VERIFIED"
+  | "UNDER_INVESTIGATION"
   | "REJECTED"
   | "FAILED"
-  | "REFUNDED";
+  | "REFUND_REQUIRED"
+  | "REFUNDED"
+  | "COD_PENDING"
+  | "CASH_COLLECTED";
+
+export interface PaymentHistoryEntry {
+  status: string;
+  note: string;
+  actorId?: string | null;
+  at: string;
+}
 
 export type RepairCategory =
   | "DISPLAY_REPLACEMENT"
@@ -140,8 +154,11 @@ export interface OrderRecord {
   status: OrderStatus;
   subtotal: number;
   deliveryFee: number;
+  codFee?: number;
   discountAmount: number;
   totalAmount: number;
+  paymentUpiId?: string | null;
+  paymentUpiName?: string | null;
   couponCode?: string | null;
   cancellationReason?: string | null;
   stockDeducted: boolean;
@@ -149,11 +166,18 @@ export interface OrderRecord {
   items: OrderItemRecord[];
   payment?: {
     id: string;
-    method: "UPI_QR" | "RAZORPAY";
+    method: PaymentMethod;
     status: PaymentStatus;
     amount: number;
     upiReference?: string | null;
     screenshotUrl?: string | null;
+    submittedAt?: string | null;
+    rejectionReason?: string | null;
+    refundReason?: string | null;
+    refundAmount?: number | null;
+    refundReference?: string | null;
+    refundedAt?: string | null;
+    history?: PaymentHistoryEntry[];
     verifiedAt?: string | null;
     verificationNotes?: string | null;
   } | null;
@@ -237,6 +261,18 @@ export interface StoreSettingsRecord {
   storeName: string;
   upiId: string;
   upiDisplayName: string;
+  upiEnabled?: boolean;
+  codEnabled?: boolean;
+  paymentInstructions?: string | null;
+  maxCodAmount?: number;
+  codFee?: number;
+  codEligibleLocations?: string | null;
+  instagramUrl?: string | null;
+  instagramEnabled?: boolean;
+  facebookUrl?: string | null;
+  facebookEnabled?: boolean;
+  youtubeUrl?: string | null;
+  youtubeEnabled?: boolean;
   freeDeliveryAbove: number;
   standardDeliveryFee: number;
   storeAddress: string;

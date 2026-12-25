@@ -5,11 +5,18 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import {
   AlertCircle,
+  Banknote,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Home,
   QrCode,
+  RefreshCw,
   ShieldCheck,
+  Smartphone,
   Store,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { useCart } from "@/components/cart/CartProvider";
@@ -18,13 +25,46 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import type { OrderRecord, StoreSettingsRecord } from "@/types/domain";
 
+type UpiAppChoice = "gpay" | "phonepe" | "paytm" | "bhim" | "other" | "qr";
+
+const UPI_APPS: { id: UpiAppChoice; label: string; badge: string }[] = [
+  { id: "gpay", label: "Google Pay", badge: "GPay" },
+  { id: "phonepe", label: "PhonePe", badge: "Pe" },
+  { id: "paytm", label: "Paytm", badge: "Paytm" },
+  { id: "bhim", label: "BHIM", badge: "BHIM" },
+  { id: "other", label: "Other UPI Apps", badge: "UPI" },
+  { id: "qr", label: "Scan UPI QR", badge: "QR" },
+];
+
+function buildUpiIntent(
+  app: UpiAppChoice,
+  upiId: string,
+  upiName: string,
+  amount: number,
+  note: string
+): string {
+  const q = `pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
+    upiName
+  )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
+  switch (app) {
+    case "gpay":
+      return `tez://upi/pay?${q}`;
+    case "phonepe":
+      return `phonepe://pay?${q}`;
+    case "paytm":
+      return `paytmmp://pay?${q}`;
+    case "bhim":
+      return `bhim://upi/pay?${q}`;
+    default:
+      return `upi://pay?${q}`;
+  }
+}
+
 export default function CheckoutPage() {
   const { items, subtotal, couponCode, couponDiscount, mounted, clearCart } =
     useCart();
 
   const [settings, setSettings] = useState<StoreSettingsRecord | null>(null);
-  const [qrDataUrl, setQrDataUrl] = useState<string>("");
-
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -32,34 +72,60 @@ export default function CheckoutPage() {
     "HOME_DELIVERY" | "STORE_PICKUP"
   >("HOME_DELIVERY");
 
+  const [paymentMethod, setPaymentMethod] = useState<"UPI_QR" | "CASH_ON_DELIVERY">(
+    "UPI_QR"
+  );
+  const [upiApp, setUpiApp] = useState<UpiAppChoice>("gpay");
+
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
-  const [city, setCity] = useState("Hyderabad");
+  const [city, setCity] = useState("");
   const [stateName, setStateName] = useState("Telangana");
   const [postalCode, setPostalCode] = useState("");
 
+  // Step 2 (UPI only, after pending order created)
+  const [pendingOrder, setPendingOrder] = useState<OrderRecord | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [copiedUpi, setCopiedUpi] = useState(false);
+
   const [upiReference, setUpiReference] = useState("");
   const [screenshotUrl, setScreenshotUrl] = useState("");
+  const [previewLocalUrl, setPreviewLocalUrl] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [submittingProof, setSubmittingProof] = useState(false);
+  const [proofSubmitted, setProofSubmitted] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [placedOrder, setPlacedOrder] = useState<OrderRecord | null>(null);
+  const [codPlacedOrder, setCodPlacedOrder] = useState<OrderRecord | null>(null);
 
+  const upiEnabled = settings?.upiEnabled !== false;
+  const codEnabled = settings?.codEnabled !== false;
   const freeAbove = settings?.freeDeliveryAbove ?? 2000;
   const standardFee = settings?.standardDeliveryFee ?? 99;
   const deliveryFee =
     fulfillmentType === "STORE_PICKUP" || subtotal === 0 || subtotal >= freeAbove
       ? 0
       : standardFee;
+  const codCharge =
+    paymentMethod === "CASH_ON_DELIVERY" ? Number(settings?.codFee ?? 0) : 0;
   const effectiveDiscount = Math.min(couponDiscount, subtotal);
-  const totalPayable = Math.max(0, subtotal - effectiveDiscount + deliveryFee);
+  const totalPayable = Math.max(
+    0,
+    subtotal - effectiveDiscount + deliveryFee + codCharge
+  );
 
   useEffect(() => {
     fetch("/api/orders")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { settings?: StoreSettingsRecord } | null) => {
-        if (data?.settings) setSettings(data.settings);
+        if (data?.settings) {
+          setSettings(data.settings);
+          if (data.settings.upiEnabled === false && data.settings.codEnabled !== false) {
+            setPaymentMethod("CASH_ON_DELIVERY");
+          }
+        }
       })
       .catch(() => {});
 
@@ -86,14 +152,16 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
-    const upiId = settings?.upiId || "bujjicellulars@upi";
-    const upiName = settings?.upiDisplayName || "Bujji Cellulars";
-    const uri = `upi://pay?pa=${encodeURIComponent(
-      upiId
-    )}&pn=${encodeURIComponent(upiName)}&am=${totalPayable.toFixed(
-      2
-    )}&cu=INR&tn=${encodeURIComponent("Bujji Cellulars Order")}`;
-
+    if (!pendingOrder) return;
+    const upiId = pendingOrder.paymentUpiId || settings?.upiId || "bujjicellulars@upi";
+    const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
+    const uri = buildUpiIntent(
+      "qr",
+      upiId,
+      upiName,
+      pendingOrder.totalAmount,
+      `Order ${pendingOrder.orderNumber}`
+    );
     QRCode.toDataURL(uri, {
       width: 240,
       margin: 2,
@@ -101,30 +169,15 @@ export default function CheckoutPage() {
     })
       .then((url) => setQrDataUrl(url))
       .catch(() => {});
-  }, [settings, totalPayable]);
+  }, [pendingOrder, settings]);
 
-  const handleScreenshotUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setError("");
+  const handleCopyUpi = async (upiId: string) => {
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("folder", "payments");
-      const res = await fetch("/api/uploads", { method: "POST", body: fd });
-      const data = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
-        setError(data.error || "Failed to upload payment screenshot.");
-      } else {
-        setScreenshotUrl(data.url);
-      }
+      await navigator.clipboard.writeText(upiId);
+      setCopiedUpi(true);
+      setTimeout(() => setCopiedUpi(false), 2000);
     } catch {
-      setError("Network error uploading screenshot.");
-    } finally {
-      setUploading(false);
+      // Fallback ignored silently
     }
   };
 
@@ -133,117 +186,158 @@ export default function CheckoutPage() {
     setError("");
     setSubmitting(true);
     try {
-      const payload = {
-        customerName,
-        customerEmail,
-        customerPhone,
-        fulfillmentType,
-        shippingAddress:
-          fulfillmentType === "HOME_DELIVERY"
-            ? {
-                addressLine1,
-                addressLine2: addressLine2 || undefined,
-                city,
-                state: stateName,
-                postalCode,
-              }
-            : undefined,
-        couponCode: couponCode || undefined,
-        upiReference,
-        screenshotUrl: screenshotUrl || undefined,
-        items: items.map((i) => ({
-          productId: i.productId,
-          variantId: i.variantId,
-          customizationId: i.customizationId,
-          quantity: i.quantity,
-        })),
-      };
-
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          customerName,
+          customerEmail,
+          customerPhone,
+          fulfillmentType,
+          paymentMethod,
+          shippingAddress:
+            fulfillmentType === "HOME_DELIVERY"
+              ? { addressLine1, addressLine2, city, state: stateName, postalCode }
+              : undefined,
+          couponCode: couponCode || undefined,
+          items: items.map((i) => ({
+            productId: i.productId,
+            variantId: i.variantId,
+            quantity: i.quantity,
+          })),
+        }),
       });
-      const data = (await res.json()) as {
-        order?: OrderRecord;
-        error?: string;
-      };
+      const data = (await res.json()) as { order?: OrderRecord; error?: string };
       if (!res.ok || !data.order) {
-        setError(data.error || "Could not place order. Check all fields.");
+        setError(data.error || "Could not place order. Please review your details.");
         return;
       }
 
-      setPlacedOrder(data.order);
       clearCart();
+      if (paymentMethod === "CASH_ON_DELIVERY") {
+        setCodPlacedOrder(data.order);
+      } else {
+        setPendingOrder(data.order);
+      }
     } catch {
-      setError("Network error while placing order.");
+      setError("Network error while placing order. Please try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleScreenshotUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError("");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setUploadError("Only JPG, JPEG, PNG, or WEBP images are allowed.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError("Screenshot must be 5 MB or smaller.");
+      return;
+    }
+
+    const localPreview = URL.createObjectURL(file);
+    setPreviewLocalUrl(localPreview);
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", "payments");
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setScreenshotUrl("");
+        setUploadError(
+          data.error || "Upload failed. Please sign in and retry."
+        );
+      } else {
+        setScreenshotUrl(data.url);
+      }
+    } catch {
+      setScreenshotUrl("");
+      setUploadError("Network error during upload. Please retry.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleClearScreenshot = () => {
+    setScreenshotUrl("");
+    setPreviewLocalUrl("");
+    setUploadError("");
+  };
+
+  const handleSubmitProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingOrder || !screenshotUrl) return;
+    setError("");
+    setSubmittingProof(true);
+    try {
+      const res = await fetch(`/api/orders/${pendingOrder.id}/payment-proof`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          screenshotUrl,
+          upiReference: upiReference.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(data.error || "Could not submit payment proof.");
+        return;
+      }
+      setProofSubmitted(true);
+    } catch {
+      setError("Network error submitting payment proof. Please retry.");
+    } finally {
+      setSubmittingProof(false);
+    }
+  };
+
   if (!mounted) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-12">
+      <div className="mx-auto max-w-5xl px-4 py-16">
         <div className="h-96 animate-pulse rounded-3xl bg-[#F4F6FA]" />
       </div>
     );
   }
 
-  if (placedOrder) {
+  // COD Confirmation Screen
+  if (codPlacedOrder) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6">
-        <div className="rounded-3xl border border-[#E5E7EB] bg-white p-8 shadow-sm text-center space-y-5">
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <div className="rounded-3xl border border-[#E5E7EB] bg-white p-8 shadow-sm sm:p-10">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
             <CheckCircle2 className="h-9 w-9" />
           </div>
-          <div>
-            <Badge variant="blue">Payment Pending Verification</Badge>
-            <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#111827]">
-              Order Received!
-            </h1>
-            <p className="mt-2 text-sm text-[#64748B]">
-              Thank you, {placedOrder.customerName}. Your order{" "}
-              <span className="font-mono font-semibold text-[#111827]">
-                {placedOrder.orderNumber}
-              </span>{" "}
-              has been placed. Payment stays pending until our team verifies
-              your UPI reference number.
-            </p>
+          <h1 className="mt-5 text-2xl font-bold text-[#111827]">
+            Order Placed (Cash on Delivery)
+          </h1>
+          <p className="mt-2 text-sm text-[#64748B]">
+            Your order{" "}
+            <span className="font-mono font-semibold text-[#111827]">
+              {codPlacedOrder.orderNumber}
+            </span>{" "}
+            is confirmed. Please keep{" "}
+            <strong className="text-[#111827]">
+              {formatINR(codPlacedOrder.totalAmount)}
+            </strong>{" "}
+            ready upon delivery.
+          </p>
+          <div className="mt-5 flex justify-center gap-2">
+            <Badge variant="success">Order Status: Order Placed</Badge>
+            <Badge variant="neutral">Payment Status: COD Pending</Badge>
           </div>
-
-          <div className="rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-5 text-left space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-[#64748B]">Order Number</span>
-              <span className="font-mono font-semibold text-[#111827]">
-                {placedOrder.orderNumber}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#64748B]">Total Amount</span>
-              <span className="font-bold text-[#111827]">
-                {formatINR(placedOrder.totalAmount)}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#64748B]">UPI Reference (UTR)</span>
-              <span className="font-mono font-medium text-[#2563EB]">
-                {placedOrder.payment?.upiReference}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#64748B]">Payment Status</span>
-              <span className="font-semibold text-amber-700">
-                Pending Admin Verification
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <ButtonLink href="/account" size="lg">
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <ButtonLink href="/account" variant="primary" size="md">
               View My Orders
             </ButtonLink>
-            <ButtonLink href="/shop" variant="outline" size="lg">
+            <ButtonLink href="/shop" variant="secondary" size="md">
               Continue Shopping
             </ButtonLink>
           </div>
@@ -252,100 +346,366 @@ export default function CheckoutPage() {
     );
   }
 
-  if (items.length === 0) {
+  // UPI Proof Submitted Confirmation
+  if (pendingOrder && proofSubmitted) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center">
-        <h1 className="text-2xl font-bold text-[#111827]">
-          No items in checkout
-        </h1>
+        <div className="rounded-3xl border border-[#E5E7EB] bg-white p-8 shadow-sm sm:p-10">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB]">
+            <ShieldCheck className="h-9 w-9" />
+          </div>
+          <h1 className="mt-5 text-2xl font-bold text-[#111827]">
+            Payment Proof Submitted
+          </h1>
+          <p className="mt-2 text-sm text-[#64748B]">
+            Order{" "}
+            <span className="font-mono font-semibold text-[#111827]">
+              {pendingOrder.orderNumber}
+            </span>{" "}
+            for{" "}
+            <strong className="text-[#111827]">
+              {formatINR(pendingOrder.totalAmount)}
+            </strong>{" "}
+            has been submitted. Your order will be confirmed once our team
+            verifies the credit in our bank account.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Badge variant="blue">Payment: Pending Verification</Badge>
+            <Badge variant="neutral">Order: Awaiting Payment Verification</Badge>
+          </div>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <ButtonLink href="/account" variant="primary" size="md">
+              Track in My Orders
+            </ButtonLink>
+            <ButtonLink href="/shop" variant="secondary" size="md">
+              Continue Shopping
+            </ButtonLink>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Step 2: UPI Payment & Mandatory Screenshot Proof
+  if (pendingOrder) {
+    const upiId = pendingOrder.paymentUpiId || settings?.upiId || "bujjicellulars@upi";
+    const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
+    const intentUrl = buildUpiIntent(
+      upiApp,
+      upiId,
+      upiName,
+      pendingOrder.totalAmount,
+      `Order ${pendingOrder.orderNumber}`
+    );
+
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8 space-y-6">
+        <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 sm:p-8 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
+            <div>
+              <p className="text-xs font-mono font-semibold text-[#2563EB]">
+                Order Reserved: {pendingOrder.orderNumber}
+              </p>
+              <h1 className="mt-1 text-2xl font-bold text-[#111827]">
+                Complete UPI Payment
+              </h1>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-[#64748B]">Exact Amount Payable</p>
+              <p className="text-2xl font-bold text-[#2563EB]">
+                {formatINR(pendingOrder.totalAmount)}
+              </p>
+            </div>
+          </div>
+
+          {/* Choose UPI App */}
+          <div>
+            <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#64748B]">
+              1. Open Your UPI App or Scan QR
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {UPI_APPS.map((app) => (
+                <button
+                  key={app.id}
+                  type="button"
+                  onClick={() => setUpiApp(app.id)}
+                  className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left text-sm font-semibold transition cursor-pointer ${
+                    upiApp === app.id
+                      ? "border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]"
+                      : "border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F4F6FA]"
+                  }`}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F4F6FA] text-[10px] font-bold text-[#111827]">
+                    {app.badge}
+                  </span>
+                  <span className="truncate">{app.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {upiApp !== "qr" && (
+              <a
+                href={intentUrl}
+                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] text-sm font-semibold text-white transition hover:bg-[#1D4ED8]"
+              >
+                <Smartphone className="h-4 w-4" />
+                Open {UPI_APPS.find((a) => a.id === upiApp)?.label} ({formatINR(pendingOrder.totalAmount)})
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+            <p className="mt-1.5 text-[11px] text-[#64748B]">
+              If your app does not open automatically, scan the QR code below or copy the UPI ID.
+            </p>
+          </div>
+
+          {/* QR Code & Copy UPI ID */}
+          <div className="flex flex-col items-center gap-5 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-5 sm:flex-row">
+            {qrDataUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={qrDataUrl}
+                alt="UPI Payment QR Code"
+                className="h-44 w-44 rounded-xl border border-[#E5E7EB] bg-white p-2"
+              />
+            ) : (
+              <div className="flex h-44 w-44 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white">
+                <QrCode className="h-10 w-10 text-[#64748B]" />
+              </div>
+            )}
+            <div className="space-y-2.5 text-center sm:text-left">
+              <p className="text-xs font-semibold text-[#64748B]">
+                Merchant Name: <span className="text-[#111827]">{upiName}</span>
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                <code className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 font-mono text-sm font-semibold text-[#111827]">
+                  {upiId}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopyUpi(upiId)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
+                >
+                  {copiedUpi ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy UPI ID
+                    </>
+                  )}
+                </button>
+              </div>
+              {settings?.paymentInstructions && (
+                <p className="text-xs text-[#64748B]">
+                  {settings.paymentInstructions}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Mandatory Screenshot Upload Form */}
+          <form onSubmit={handleSubmitProof} className="space-y-4 border-t border-[#E5E7EB] pt-5">
+            <div className="rounded-xl border border-[#2563EB]/25 bg-[#EFF6FF] p-3.5 text-xs text-[#111827]">
+              <strong>Notice:</strong> Please upload your successful payment
+              screenshot. Your order will be confirmed after payment verification.
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                Upload Payment Screenshot <span className="text-red-600">* (Required)</span>
+              </label>
+
+              {previewLocalUrl ? (
+                <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewLocalUrl}
+                    alt="Payment screenshot preview"
+                    className="h-24 w-24 rounded-xl border border-[#E5E7EB] object-cover"
+                  />
+                  <div className="space-y-2 text-xs">
+                    <p className="font-semibold text-[#111827]">
+                      {uploading
+                        ? "Uploading securely..."
+                        : screenshotUrl
+                        ? "Screenshot uploaded cleanly."
+                        : "Upload incomplete."}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-medium text-[#111827] hover:bg-gray-50">
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Replace
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleScreenshotUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleClearScreenshot}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 font-medium text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#E5E7EB] bg-[#F4F6FA] p-6 text-center transition hover:border-[#2563EB]">
+                  <Upload className="h-6 w-6 text-[#2563EB]" />
+                  <span className="text-sm font-semibold text-[#111827]">
+                    {uploading ? "Uploading..." : "Select screenshot from gallery"}
+                  </span>
+                  <span className="text-xs text-[#64748B]">
+                    JPG, JPEG, PNG, or WEBP &middot; Max 5 MB
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleScreenshotUpload}
+                    disabled={uploading}
+                    className="hidden"
+                  />
+                </label>
+              )}
+
+              {uploadError && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-red-600">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {uploadError}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                UTR / Transaction Reference Number{" "}
+                <span className="font-normal text-[#64748B]">(Optional)</span>
+              </label>
+              <input
+                type="text"
+                value={upiReference}
+                onChange={(e) => setUpiReference(e.target.value)}
+                placeholder="12-digit UTR number from your UPI receipt"
+                className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 font-mono text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            {error && (
+              <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {error}
+              </div>
+            )}
+
+            <Button
+              type="submit"
+              size="lg"
+              disabled={!screenshotUrl || uploading || submittingProof}
+              className="w-full"
+            >
+              {submittingProof
+                ? "Submitting proof..."
+                : "I Have Paid / Submit Payment Proof"}
+            </Button>
+
+            <p className="text-center text-xs text-[#64748B]">
+              Having trouble uploading? Your order is saved safely — you can
+              finish submitting proof anytime in{" "}
+              <Link href="/account" className="font-semibold text-[#2563EB] hover:underline">
+                My Orders
+              </Link>
+              .
+            </p>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <h1 className="text-2xl font-bold text-[#111827]">Your cart is empty</h1>
         <p className="mt-2 text-sm text-[#64748B]">
-          Add products to your cart first.
+          Add products before proceeding to checkout.
         </p>
-        <ButtonLink href="/shop" className="mt-6">
-          Browse Shop
-        </ButtonLink>
+        <div className="mt-6">
+          <ButtonLink href="/shop" variant="primary" size="md">
+            Browse Products
+          </ButtonLink>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="border-b border-[#E5E7EB] pb-6">
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mb-8">
         <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
           Secure Checkout
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-[#111827]">
-          Delivery &amp; UPI Payment
+          Delivery &amp; Payment
         </h1>
       </div>
 
       <form
         onSubmit={handlePlaceOrder}
-        className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12"
+        className="grid grid-cols-1 gap-8 lg:grid-cols-12"
       >
-        {/* Left Form */}
+        {/* Left: Form */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Contact */}
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 space-y-4">
-            <h2 className="text-lg font-bold text-[#111827]">
+          {/* Customer Details */}
+          <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+            <h2 className="text-base font-bold text-[#111827]">
               1. Customer Information
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Your full name"
-                  className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
-                  Mobile Number
-                </label>
-                <input
-                  type="tel"
-                  required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="+91 98480 12345"
-                  className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
-                Email Address
-              </label>
               <input
-                type="email"
                 required
+                placeholder="Full Name"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+              <input
+                required
+                placeholder="Mobile Number"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+              <input
+                required
+                type="email"
+                placeholder="Email Address"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none sm:col-span-2"
               />
             </div>
           </div>
 
           {/* Fulfillment */}
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 space-y-4">
-            <h2 className="text-lg font-bold text-[#111827]">
-              2. Delivery or Store Pickup
+          <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+            <h2 className="text-base font-bold text-[#111827]">
+              2. Fulfillment Option
             </h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setFulfillmentType("HOME_DELIVERY")}
-                className={`flex items-center gap-3 rounded-xl border p-4 text-left cursor-pointer ${
+                className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition cursor-pointer ${
                   fulfillmentType === "HOME_DELIVERY"
-                    ? "border-[#2563EB] bg-[#EFF6FF]/60 ring-1 ring-[#2563EB]"
-                    : "border-[#E5E7EB] bg-white"
+                    ? "border-[#2563EB] bg-[#EFF6FF]"
+                    : "border-[#E5E7EB] hover:bg-[#F4F6FA]"
                 }`}
               >
                 <Home className="h-5 w-5 text-[#2563EB]" />
@@ -354,20 +714,17 @@ export default function CheckoutPage() {
                     Home Delivery
                   </p>
                   <p className="text-xs text-[#64748B]">
-                    {subtotal >= freeAbove
-                      ? "Free on this order"
-                      : `${formatINR(standardFee)} flat fee`}
+                    {subtotal >= freeAbove ? "Free delivery" : `${formatINR(standardFee)} standard`}
                   </p>
                 </div>
               </button>
-
               <button
                 type="button"
                 onClick={() => setFulfillmentType("STORE_PICKUP")}
-                className={`flex items-center gap-3 rounded-xl border p-4 text-left cursor-pointer ${
+                className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition cursor-pointer ${
                   fulfillmentType === "STORE_PICKUP"
-                    ? "border-[#2563EB] bg-[#EFF6FF]/60 ring-1 ring-[#2563EB]"
-                    : "border-[#E5E7EB] bg-white"
+                    ? "border-[#2563EB] bg-[#EFF6FF]"
+                    : "border-[#E5E7EB] hover:bg-[#F4F6FA]"
                 }`}
               >
                 <Store className="h-5 w-5 text-[#2563EB]" />
@@ -375,198 +732,144 @@ export default function CheckoutPage() {
                   <p className="text-sm font-semibold text-[#111827]">
                     Store Pickup
                   </p>
-                  <p className="text-xs text-[#64748B]">
-                    Free &bull; Ready at Electronic Plaza
-                  </p>
+                  <p className="text-xs text-[#64748B]">Free pickup in-store</p>
                 </div>
               </button>
             </div>
 
-            {fulfillmentType === "HOME_DELIVERY" ? (
-              <div className="space-y-3 pt-2">
+            {fulfillmentType === "HOME_DELIVERY" && (
+              <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
                 <input
-                  type="text"
                   required
+                  placeholder="Address Line 1"
                   value={addressLine1}
                   onChange={(e) => setAddressLine1(e.target.value)}
-                  placeholder="House / Flat No., Street, Landmark"
-                  className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none sm:col-span-2"
                 />
                 <input
-                  type="text"
+                  placeholder="Landmark / Area (Optional)"
                   value={addressLine2}
                   onChange={(e) => setAddressLine2(e.target.value)}
-                  placeholder="Area / Colony (Optional)"
-                  className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none sm:col-span-2"
                 />
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    required
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="City"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={stateName}
-                    onChange={(e) => setStateName(e.target.value)}
-                    placeholder="State"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
-                    placeholder="PIN Code"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-xl bg-[#F4F6FA] p-4 text-sm text-[#64748B]">
-                <p className="font-semibold text-[#111827]">
-                  Pickup Location: Bujji Cellulars Flagship Store
-                </p>
-                <p className="mt-1">
-                  {settings?.storeAddress ||
-                    "Shop 12, Main Road, Electronic Plaza, Hyderabad, Telangana 500001"}
-                </p>
+                <input
+                  required
+                  placeholder="City"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
+                <input
+                  required
+                  placeholder="State"
+                  value={stateName}
+                  onChange={(e) => setStateName(e.target.value)}
+                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
+                <input
+                  required
+                  placeholder="PIN Code"
+                  value={postalCode}
+                  onChange={(e) => setPostalCode(e.target.value)}
+                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
               </div>
             )}
           </div>
 
-          {/* UPI QR Payment */}
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 space-y-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <QrCode className="h-5 w-5 text-[#2563EB]" />
-                <h2 className="text-lg font-bold text-[#111827]">
-                  3. UPI QR Payment
-                </h2>
-              </div>
-              <Badge variant="blue">Manual Admin Verification</Badge>
+          {/* Payment Method Selection */}
+          <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+            <h2 className="text-base font-bold text-[#111827]">
+              3. Payment Method
+            </h2>
+            <div className="space-y-3">
+              {upiEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("UPI_QR")}
+                  className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition cursor-pointer ${
+                    paymentMethod === "UPI_QR"
+                      ? "border-[#2563EB] bg-[#EFF6FF]"
+                      : "border-[#E5E7EB] hover:bg-[#F4F6FA]"
+                  }`}
+                >
+                  <QrCode className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB]" />
+                  <div>
+                    <p className="text-sm font-semibold text-[#111827]">
+                      UPI Payment (GPay, PhonePe, Paytm, BHIM, QR)
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Pay directly via any UPI app or QR code, then upload your
+                      payment screenshot in the next step.
+                    </p>
+                  </div>
+                </button>
+              )}
+
+              {codEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("CASH_ON_DELIVERY")}
+                  className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition cursor-pointer ${
+                    paymentMethod === "CASH_ON_DELIVERY"
+                      ? "border-[#2563EB] bg-[#EFF6FF]"
+                      : "border-[#E5E7EB] hover:bg-[#F4F6FA]"
+                  }`}
+                >
+                  <Banknote className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB]" />
+                  <div>
+                    <p className="text-sm font-semibold text-[#111827]">
+                      Cash on Delivery (COD)
+                    </p>
+                    <p className="text-xs text-[#64748B]">
+                      Pay cash when your order arrives
+                      {Number(settings?.codFee ?? 0) > 0
+                        ? ` (+${formatINR(Number(settings?.codFee ?? 0))} COD fee)`
+                        : " (No extra COD fee)"}. Up to{" "}
+                      {formatINR(Number(settings?.maxCodAmount ?? 25000))}.
+                    </p>
+                  </div>
+                </button>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 items-center gap-6 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-5 sm:grid-cols-12">
-              <div className="sm:col-span-5 flex flex-col items-center">
-                {qrDataUrl ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={qrDataUrl}
-                    alt="Bujji Cellulars UPI QR Code"
-                    className="h-44 w-44 rounded-xl border border-[#E5E7EB] bg-white p-2 shadow-xs"
-                  />
-                ) : (
-                  <div className="h-44 w-44 animate-pulse rounded-xl bg-white" />
-                )}
-              </div>
-
-              <div className="sm:col-span-7 space-y-2 text-sm">
-                <p className="font-semibold text-[#111827]">
-                  Scan using GPay, PhonePe, Paytm, or BHIM
-                </p>
-                <p className="text-xs text-[#64748B]">
-                  UPI ID:{" "}
-                  <span className="font-mono font-semibold text-[#111827]">
-                    {settings?.upiId || "bujjicellulars@upi"}
-                  </span>
-                </p>
-                <p className="text-xs text-[#64748B]">
-                  Exact Amount:{" "}
-                  <span className="font-bold text-[#2563EB]">
-                    {formatINR(totalPayable)}
-                  </span>
-                </p>
-                <p className="pt-1 text-xs leading-relaxed text-[#64748B]">
-                  After completing payment, enter your 12-digit UTR / transaction
-                  reference below. Orders remain{" "}
-                  <strong className="text-[#111827]">Pending</strong> until
-                  verified by our admin team.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
-                  UPI Transaction Reference / UTR *
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={6}
-                  value={upiReference}
-                  onChange={(e) => setUpiReference(e.target.value)}
-                  placeholder="e.g. UTR435912883901"
-                  className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm font-mono focus:border-[#2563EB] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
-                  Payment Screenshot (Optional)
-                </label>
-                <label className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/40 bg-[#F4F6FA] px-3 text-xs font-medium text-[#2563EB] hover:bg-[#EFF6FF]">
-                  <Upload className="h-4 w-4" />
-                  {uploading
-                    ? "Uploading..."
-                    : screenshotUrl
-                    ? "Screenshot Attached"
-                    : "Upload Screenshot"}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handleScreenshotUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            </div>
-
-            {error && (
-              <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                {error}
-              </div>
+            {paymentMethod === "UPI_QR" && (
+              <p className="text-xs text-[#64748B]">
+                We never ask for your UPI PIN, OTP, card number, or CVV.
+              </p>
             )}
           </div>
         </div>
 
-        {/* Right Summary */}
+        {/* Right: Order Summary */}
         <div className="lg:col-span-5">
-          <div className="sticky top-24 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#111827]">
-                Order Summary
-              </h2>
-              <Link
-                href="/cart"
-                className="text-xs font-semibold text-[#2563EB] hover:underline"
-              >
-                Edit Cart
-              </Link>
-            </div>
-
-            <div className="divide-y divide-[#E5E7EB] max-h-72 overflow-y-auto">
+          <div className="sticky top-24 rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-6 space-y-4">
+            <h2 className="text-base font-bold text-[#111827]">
+              Order Summary ({items.length})
+            </h2>
+            <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
               {items.map((item) => (
                 <div
-                  key={item.key}
-                  className="flex items-center justify-between gap-3 py-3 text-sm"
+                  key={`${item.productId}-${item.variantId || "base"}`}
+                  className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white p-2.5"
                 >
-                  <div>
-                    <p className="font-medium text-[#111827]">{item.name}</p>
-                    <p className="text-xs text-[#64748B]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={item.image || "/images/hero-smartphone.jpg"}
+                    alt={item.name}
+                    className="h-12 w-12 rounded-lg object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-[#111827]">
+                      {item.name}
+                    </p>
+                    <p className="text-[11px] text-[#64748B]">
                       Qty: {item.quantity}
-                      {item.variantLabel ? ` · ${item.variantLabel}` : ""}
                     </p>
                   </div>
-                  <span className="font-semibold text-[#111827]">
+                  <p className="text-xs font-bold text-[#111827]">
                     {formatINR(item.unitPrice * item.quantity)}
-                  </span>
+                  </p>
                 </div>
               ))}
             </div>
@@ -574,27 +877,36 @@ export default function CheckoutPage() {
             <div className="space-y-2 border-t border-[#E5E7EB] pt-4 text-sm">
               <div className="flex justify-between text-[#64748B]">
                 <span>Subtotal</span>
-                <span className="font-medium text-[#111827]">
-                  {formatINR(subtotal)}
-                </span>
-              </div>
-              <div className="flex justify-between text-[#64748B]">
-                <span>Delivery</span>
-                <span className="font-medium text-[#111827]">
-                  {deliveryFee === 0 ? "Free" : formatINR(deliveryFee)}
-                </span>
+                <span>{formatINR(subtotal)}</span>
               </div>
               {effectiveDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700">
-                  <span>Coupon ({couponCode})</span>
-                  <span>-{formatINR(effectiveDiscount)}</span>
+                  <span>Discount ({couponCode})</span>
+                  <span>−{formatINR(effectiveDiscount)}</span>
                 </div>
               )}
-              <div className="flex justify-between border-t border-[#E5E7EB] pt-3 text-lg font-bold text-[#111827]">
+              <div className="flex justify-between text-[#64748B]">
+                <span>Delivery</span>
+                <span>{deliveryFee === 0 ? "Free" : formatINR(deliveryFee)}</span>
+              </div>
+              {codCharge > 0 && (
+                <div className="flex justify-between text-[#64748B]">
+                  <span>COD Charge</span>
+                  <span>{formatINR(codCharge)}</span>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-[#E5E7EB] pt-2 text-base font-bold text-[#111827]">
                 <span>Total Payable</span>
-                <span>{formatINR(totalPayable)}</span>
+                <span className="text-[#2563EB]">{formatINR(totalPayable)}</span>
               </div>
             </div>
+
+            {error && (
+              <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {error}
+              </div>
+            )}
 
             <Button
               type="submit"
@@ -602,13 +914,12 @@ export default function CheckoutPage() {
               disabled={submitting}
               className="w-full"
             >
-              {submitting ? "Placing Order..." : "Submit Order for Verification"}
+              {submitting
+                ? "Processing..."
+                : paymentMethod === "CASH_ON_DELIVERY"
+                ? `Place COD Order (${formatINR(totalPayable)})`
+                : `Continue to UPI Payment (${formatINR(totalPayable)})`}
             </Button>
-
-            <div className="flex items-center justify-center gap-2 text-xs text-[#64748B]">
-              <ShieldCheck className="h-4 w-4 text-[#2563EB]" />
-              Stock is deducted only when payment is verified.
-            </div>
           </div>
         </div>
       </form>

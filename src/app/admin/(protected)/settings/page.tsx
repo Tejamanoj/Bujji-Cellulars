@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
+  ExternalLink,
+  Globe,
   KeyRound,
   RefreshCw,
   Settings,
   ShieldCheck,
+  Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { StoreSettingsRecord } from "@/types/domain";
@@ -20,12 +23,25 @@ export default function AdminSettingsPage() {
     storeName: "Bujji Cellulars",
     upiId: "",
     upiDisplayName: "Bujji Cellulars",
+    upiEnabled: true,
+    codEnabled: true,
+    paymentInstructions: "",
+    maxCodAmount: 25000,
+    codFee: 0,
+    codEligibleLocations: "",
+    instagramUrl: "",
+    instagramEnabled: false,
+    facebookUrl: "",
+    facebookEnabled: false,
+    youtubeUrl: "",
+    youtubeEnabled: false,
     freeDeliveryAbove: 2000,
     standardDeliveryFee: 99,
     storeAddress: "",
     storePhone: "",
     storeEmail: "",
   });
+  const [mfaCodeForUpi, setMfaCodeForUpi] = useState("");
 
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState("");
@@ -127,13 +143,17 @@ export default function AdminSettingsPage() {
       const res = await fetch("/api/admin/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({
+          ...settings,
+          ...(mfaCodeForUpi.trim() ? { mfaCode: mfaCodeForUpi.trim() } : {}),
+        }),
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         setSettingsErr(data.error || "Failed to update store settings.");
       } else {
-        setSettingsMsg("Store settings saved and live cache invalidated.");
+        setMfaCodeForUpi("");
+        setSettingsMsg("Settings saved and storefront updated immediately.");
       }
     } finally {
       setSavingSettings(false);
@@ -354,7 +374,216 @@ export default function AdminSettingsPage() {
         )}
 
         <Button type="submit" disabled={savingSettings}>
-          {savingSettings ? "Saving..." : "Save Business Details"}
+          {savingSettings ? "Saving..." : "Save Business, Payment & Social Settings"}
+        </Button>
+      </form>
+
+      {/* Dedicated Payment Settings */}
+      <form
+        onSubmit={handleSaveSettings}
+        className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-5"
+      >
+        <div className="flex items-center gap-2">
+          <Wallet className="h-5 w-5 text-[#2563EB]" />
+          <h2 className="text-lg font-bold text-[#111827]">
+            Payment Settings (UPI &amp; COD)
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap gap-6 text-sm">
+          <label className="inline-flex items-center gap-2 font-medium text-[#111827] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.upiEnabled !== false}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, upiEnabled: e.target.checked }))
+              }
+              className="h-4 w-4 accent-[#2563EB]"
+            />
+            Enable Direct UPI
+          </label>
+          <label className="inline-flex items-center gap-2 font-medium text-[#111827] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.codEnabled !== false}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, codEnabled: e.target.checked }))
+              }
+              className="h-4 w-4 accent-[#2563EB]"
+            />
+            Enable Cash on Delivery (COD)
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#111827]">
+              Max COD Order Amount (₹)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={settings.maxCodAmount ?? 25000}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, maxCodAmount: Number(e.target.value) }))
+              }
+              className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-[#111827]">
+              COD Fee (₹)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={settings.codFee ?? 0}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, codFee: Number(e.target.value) }))
+              }
+              className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-[#111827]">
+              COD Eligible PIN Codes / Cities (comma separated — required for Home Delivery COD)
+            </label>
+            <input
+              value={settings.codEligibleLocations || ""}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, codEligibleLocations: e.target.value }))
+              }
+              placeholder="e.g. 500001, 500002, Hyderabad"
+              className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-[#111827]">
+              UPI Payment Instructions (shown on Checkout)
+            </label>
+            <input
+              value={settings.paymentInstructions || ""}
+              onChange={(e) =>
+                setSettings((s) => ({ ...s, paymentInstructions: e.target.value }))
+              }
+              placeholder="Please pay the exact amount and upload the successful screenshot."
+              className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+          <div className="sm:col-span-2 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 space-y-2">
+            <p className="text-xs font-semibold text-amber-900">
+              Fresh Authenticator Code (Required only when changing Shop UPI ID or Display Name)
+            </p>
+            <input
+              type="text"
+              maxLength={6}
+              value={mfaCodeForUpi}
+              onChange={(e) => setMfaCodeForUpi(e.target.value)}
+              placeholder="6-digit TOTP code"
+              className="h-10 w-44 rounded-xl border border-amber-300 bg-white px-3 text-center font-mono text-sm tracking-widest focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <Button type="submit" disabled={savingSettings}>
+          {savingSettings ? "Saving..." : "Save Payment Settings"}
+        </Button>
+      </form>
+
+      {/* Social Media Settings */}
+      <form
+        onSubmit={handleSaveSettings}
+        className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-5"
+      >
+        <div className="flex items-center gap-2">
+          <Globe className="h-5 w-5 text-[#2563EB]" />
+          <h2 className="text-lg font-bold text-[#111827]">
+            Social Media Settings
+          </h2>
+        </div>
+        <p className="text-xs text-[#64748B]">
+          Only official HTTPS profile URLs are accepted. Empty or disabled links
+          are automatically hidden from the website footer without redeploying.
+        </p>
+
+        {(
+          [
+            {
+              key: "instagram" as const,
+              label: "Instagram Profile URL",
+              placeholder: "https://www.instagram.com/yourhandle",
+              url: settings.instagramUrl || "",
+              enabled: Boolean(settings.instagramEnabled),
+            },
+            {
+              key: "facebook" as const,
+              label: "Facebook Page URL",
+              placeholder: "https://www.facebook.com/yourpage",
+              url: settings.facebookUrl || "",
+              enabled: Boolean(settings.facebookEnabled),
+            },
+            {
+              key: "youtube" as const,
+              label: "YouTube Channel URL (Optional)",
+              placeholder: "https://www.youtube.com/@yourchannel",
+              url: settings.youtubeUrl || "",
+              enabled: Boolean(settings.youtubeEnabled),
+            },
+          ]
+        ).map((item) => (
+          <div
+            key={item.key}
+            className="flex flex-col gap-2.5 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-4 sm:flex-row sm:items-center"
+          >
+            <div className="flex-1 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-[#111827]">
+                  {item.label}
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#111827] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={item.enabled}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        [`${item.key}Enabled`]: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-[#2563EB]"
+                  />
+                  Show
+                </label>
+              </div>
+              <input
+                type="url"
+                value={item.url}
+                placeholder={item.placeholder}
+                onChange={(e) =>
+                  setSettings((s) => ({
+                    ...s,
+                    [`${item.key}Url`]: e.target.value,
+                  }))
+                }
+                className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+            {item.url && item.url.startsWith("https://") && (
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Preview
+              </a>
+            )}
+          </div>
+        ))}
+
+        <Button type="submit" disabled={savingSettings}>
+          {savingSettings ? "Saving..." : "Save Social Media Settings"}
         </Button>
       </form>
 

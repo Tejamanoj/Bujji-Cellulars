@@ -61,11 +61,51 @@ export const inventoryAdjustSchema = z.object({
   lowStockThreshold: z.coerce.number().int().min(0).optional(),
 });
 
+export const OFFICIAL_SOCIAL_DOMAINS: Record<
+  "instagram" | "facebook" | "youtube",
+  string[]
+> = {
+  instagram: ["instagram.com", "www.instagram.com"],
+  facebook: ["facebook.com", "www.facebook.com", "fb.com", "www.fb.com"],
+  youtube: ["youtube.com", "www.youtube.com", "m.youtube.com"],
+};
+
+export function validateOfficialSocialUrl(
+  rawUrl: string | null | undefined,
+  platform: "instagram" | "facebook" | "youtube"
+): string | null {
+  const value = (rawUrl || "").trim();
+  if (!value) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`Enter a valid HTTPS ${platform} URL.`);
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error(`${platform} URL must start with https://`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!OFFICIAL_SOCIAL_DOMAINS[platform].includes(host)) {
+    throw new Error(`URL must be on an official ${platform} domain.`);
+  }
+  if (!parsed.pathname || parsed.pathname === "/") {
+    throw new Error(`Enter your specific ${platform} profile or page URL.`);
+  }
+  return parsed.toString();
+}
+
+export function normalizeUpiReference(raw: string | null | undefined): string | null {
+  const cleaned = (raw || "").trim().toUpperCase().replace(/\s+/g, "");
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 export const checkoutOrderSchema = z.object({
   customerName: z.string().trim().min(2).max(80),
   customerEmail: z.string().trim().email().toLowerCase(),
   customerPhone: z.string().trim().min(10).max(16),
   fulfillmentType: z.enum(["HOME_DELIVERY", "STORE_PICKUP"]),
+  paymentMethod: z.enum(["UPI_QR", "CASH_ON_DELIVERY"]).default("UPI_QR"),
   shippingAddress: z
     .object({
       addressLine1: z.string().trim().min(4),
@@ -76,7 +116,7 @@ export const checkoutOrderSchema = z.object({
     })
     .optional(),
   couponCode: z.string().trim().optional(),
-  upiReference: z.string().trim().min(6, "Enter valid UPI transaction / UTR reference").max(60),
+  upiReference: z.string().trim().max(60).optional().default(""),
   screenshotUrl: z.string().trim().optional(),
   items: z
     .array(
@@ -88,6 +128,42 @@ export const checkoutOrderSchema = z.object({
       })
     )
     .min(1, "Your cart is empty"),
+});
+
+export const paymentProofSchema = z.object({
+  screenshotUrl: z
+    .string()
+    .trim()
+    .min(1, "Payment screenshot is required.")
+    .refine(
+      (u) => u.startsWith("/api/uploads/asset/") || u.startsWith("/api/uploads/payments/"),
+      "Upload a valid private payment screenshot through the store uploader."
+    ),
+  upiReference: z
+    .string()
+    .trim()
+    .max(60)
+    .optional()
+    .refine(
+      (v) => !v || v.length >= 6,
+      "If provided, UTR / reference must be at least 6 characters."
+    ),
+});
+
+export const adminPaymentActionSchema = z.object({
+  action: z.enum([
+    "VERIFY",
+    "UNDER_INVESTIGATION",
+    "REJECT",
+    "REFUND_REQUIRED",
+    "REFUNDED",
+    "CASH_COLLECTED",
+  ]),
+  notes: z.string().trim().max(500).optional().default(""),
+  rejectionReason: z.string().trim().max(300).optional(),
+  refundReason: z.string().trim().max(300).optional(),
+  refundAmount: z.coerce.number().min(0).max(1_000_000).optional(),
+  refundReference: z.string().trim().max(80).optional(),
 });
 
 export const repairBookingSchema = z.object({

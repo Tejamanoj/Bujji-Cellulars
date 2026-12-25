@@ -45,6 +45,75 @@ export default function AccountPage() {
     "orders"
   );
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [proofOrderId, setProofOrderId] = useState<string | null>(null);
+  const [proofScreenshotUrl, setProofScreenshotUrl] = useState("");
+  const [proofUtr, setProofUtr] = useState("");
+  const [proofUploading, setProofUploading] = useState(false);
+  const [proofSubmitting, setProofSubmitting] = useState(false);
+  const [proofError, setProofError] = useState("");
+
+  const handleUploadProofFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProofError("");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setProofError("Only JPG, JPEG, PNG, or WEBP images are allowed.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProofError("Screenshot must be 5 MB or smaller.");
+      return;
+    }
+    setProofUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", "payments");
+      const res = await fetch("/api/uploads", { method: "POST", body: fd });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setProofScreenshotUrl("");
+        setProofError(data.error || "Upload failed. Please retry.");
+      } else {
+        setProofScreenshotUrl(data.url);
+      }
+    } catch {
+      setProofScreenshotUrl("");
+      setProofError("Network error during upload.");
+    } finally {
+      setProofUploading(false);
+    }
+  };
+
+  const handleSubmitOrderProof = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!proofOrderId || !proofScreenshotUrl) return;
+    setProofSubmitting(true);
+    setProofError("");
+    try {
+      const res = await fetch(`/api/orders/${proofOrderId}/payment-proof`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          screenshotUrl: proofScreenshotUrl,
+          upiReference: proofUtr.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setProofError(data.error || "Could not submit payment proof.");
+      } else {
+        setProofOrderId(null);
+        setProofScreenshotUrl("");
+        setProofUtr("");
+        await loadAccount();
+      }
+    } finally {
+      setProofSubmitting(false);
+    }
+  };
 
   const loadAccount = useCallback(async () => {
     setLoading(true);
@@ -434,22 +503,80 @@ export default function AccountPage() {
                   ))}
                 </div>
 
-                {order.payment?.upiReference && (
-                  <p className="mt-3 text-xs text-[#64748B]">
-                    Submitted UPI Reference:{" "}
-                    <span className="font-mono font-medium text-[#111827]">
-                      {order.payment.upiReference}
-                    </span>
-                  </p>
+                {order.payment && (
+                  <div className="mt-3 space-y-1.5 text-xs">
+                    <p className="text-[#64748B]">
+                      Payment Method:{" "}
+                      <span className="font-semibold text-[#111827]">
+                        {order.payment.method === "CASH_ON_DELIVERY"
+                          ? "Cash on Delivery"
+                          : "Direct UPI"}
+                      </span>
+                    </p>
+                    {order.payment.upiReference && (
+                      <p className="text-[#64748B]">
+                        Submitted UPI Reference:{" "}
+                        <span className="font-mono font-medium text-[#111827]">
+                          {order.payment.upiReference}
+                        </span>
+                      </p>
+                    )}
+                    {order.payment.status === "UNDER_INVESTIGATION" && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                        Your payment is currently under bank verification. Please do not pay again while we check.
+                      </div>
+                    )}
+                    {order.payment.status === "REJECTED" && (
+                      <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-red-700">
+                        <strong>Payment Rejected:</strong>{" "}
+                        {order.payment.rejectionReason ||
+                          "Please upload a clearer screenshot or contact the store."}
+                      </div>
+                    )}
+                    {order.payment.status === "REFUND_REQUIRED" && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                        Refund initiated manually by store ({order.payment.refundReason || "processing"}).
+                      </div>
+                    )}
+                    {order.payment.status === "REFUNDED" && (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-emerald-800">
+                        Manual refund of{" "}
+                        <strong>
+                          {formatINR(order.payment.refundAmount ?? order.totalAmount)}
+                        </strong>{" "}
+                        completed (Ref: {order.payment.refundReference}).
+                      </div>
+                    )}
+                  </div>
                 )}
 
-                {![
-                  "SHIPPED",
-                  "DELIVERED",
-                  "CANCELLED",
-                  "CANCELLATION_REQUESTED",
-                ].includes(order.status) && (
-                  <div className="mt-4 flex justify-end border-t border-[#E5E7EB] pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#E5E7EB] pt-3">
+                  {order.payment &&
+                    order.payment.method === "UPI_QR" &&
+                    order.status !== "CANCELLED" &&
+                    (order.payment.status === "AWAITING_PAYMENT" ||
+                      order.payment.status === "REJECTED") && (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setProofOrderId(order.id);
+                          setProofScreenshotUrl("");
+                          setProofUtr("");
+                          setProofError("");
+                        }}
+                      >
+                        {order.payment.status === "REJECTED"
+                          ? "Resubmit Payment Proof"
+                          : "Upload Payment Screenshot"}
+                      </Button>
+                    )}
+
+                  {![
+                    "SHIPPED",
+                    "DELIVERED",
+                    "CANCELLED",
+                    "CANCELLATION_REQUESTED",
+                  ].includes(order.status) && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -461,7 +588,57 @@ export default function AccountPage() {
                         ? "Requesting..."
                         : "Request Cancellation"}
                     </Button>
-                  </div>
+                  )}
+                </div>
+
+                {proofOrderId === order.id && (
+                  <form
+                    onSubmit={handleSubmitOrderProof}
+                    className="mt-4 space-y-3 rounded-2xl border border-[#2563EB]/25 bg-[#F4F6FA] p-4"
+                  >
+                    <p className="text-xs font-semibold text-[#111827]">
+                      Upload Payment Screenshot (Required, Max 5 MB)
+                    </p>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleUploadProofFile}
+                      disabled={proofUploading}
+                      className="block w-full text-xs text-[#64748B] file:mr-3 file:rounded-lg file:border-0 file:bg-[#2563EB] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                    />
+                    {proofScreenshotUrl && (
+                      <p className="text-xs font-medium text-emerald-700">
+                        Screenshot uploaded cleanly.
+                      </p>
+                    )}
+                    <input
+                      type="text"
+                      value={proofUtr}
+                      onChange={(e) => setProofUtr(e.target.value)}
+                      placeholder="UTR / Transaction Reference (Optional)"
+                      className="h-9 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 font-mono text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                    {proofError && (
+                      <p className="text-xs font-medium text-red-600">{proofError}</p>
+                    )}
+                    <div className="flex gap-2">
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={!proofScreenshotUrl || proofUploading || proofSubmitting}
+                      >
+                        {proofSubmitting ? "Submitting..." : "Submit Payment Proof"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setProofOrderId(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </form>
                 )}
               </div>
             ))
