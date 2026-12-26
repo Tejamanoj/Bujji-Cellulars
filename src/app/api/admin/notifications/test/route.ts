@@ -5,10 +5,13 @@ import { handleApiError } from "@/lib/api-helpers";
 
 const NO_STORE = { "Cache-Control": "private, no-store, max-age=0" };
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
     const admin = await requireAdmin();
-    const result = await sendTestPushToUser(admin.userId);
+    const body = (await req.json().catch(() => ({}))) as { mode?: "badge" | "push" };
+    const result = await sendTestPushToUser(admin.userId, {
+      badgeTest: body.mode === "badge",
+    });
     if (!result.vapidConfigured) {
       return NextResponse.json(
         {

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Clock, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { clearAdminClientCache } from "@/components/admin/useAdminState";
+import { clearAppBadgeSafely } from "@/lib/notifications/app-badge";
 
 const WARNING_SECONDS = 60;
 const HEARTBEAT_MIN_GAP_MS = 60_000;
@@ -25,6 +26,9 @@ export function AdminSessionGuard() {
   const performLogout = useCallback(
     async (reason: "timeout" | "manual", broadcast = true) => {
       clearAdminClientCache();
+      if (reason === "manual") {
+        void clearAppBadgeSafely();
+      }
       if (broadcast) {
         try {
           channelRef.current?.postMessage({ type: "logout", reason });

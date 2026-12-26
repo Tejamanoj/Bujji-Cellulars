@@ -1,4 +1,4 @@
-const CACHE_NAME = "bujji-cellulars-v3";
+const CACHE_NAME = "bujji-cellulars-v4";
 const OFFLINE_URL = "/offline";
 
 const PRECACHE_ASSETS = [
@@ -109,13 +109,14 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-// Standards-based Web Push handler (generic privacy-safe lock-screen alerts only)
+// Standards-based Web Push + Web Badging handler (privacy-safe lock-screen alerts only)
 self.addEventListener("push", (event) => {
   let payload = {
     title: "Bujji Cellulars Admin",
     body: "You have a new store alert. Sign in to view details.",
     url: "/admin/notifications",
     tag: "bujji-admin",
+    badgeCount: null,
   };
   if (event.data) {
     try {
@@ -128,13 +129,17 @@ self.addEventListener("push", (event) => {
             ? parsed.url
             : "/admin/notifications",
         tag: String(parsed.tag || payload.tag),
+        badgeCount:
+          typeof parsed.badgeCount === "number" && Number.isFinite(parsed.badgeCount)
+            ? Math.max(0, Math.floor(parsed.badgeCount))
+            : null,
       };
     } catch {
       // Fallback to generic payload
     }
   }
 
-  event.waitUntil(
+  const tasks = [
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/icons/icon-192.png",
@@ -142,8 +147,26 @@ self.addEventListener("push", (event) => {
       tag: payload.tag,
       renotify: true,
       data: { url: payload.url },
-    })
-  );
+    }),
+  ];
+
+  if (payload.badgeCount !== null && self.navigator) {
+    if (
+      payload.badgeCount > 0 &&
+      typeof self.navigator.setAppBadge === "function"
+    ) {
+      tasks.push(
+        self.navigator.setAppBadge(payload.badgeCount).catch(() => undefined)
+      );
+    } else if (
+      payload.badgeCount === 0 &&
+      typeof self.navigator.clearAppBadge === "function"
+    ) {
+      tasks.push(self.navigator.clearAppBadge().catch(() => undefined));
+    }
+  }
+
+  event.waitUntil(Promise.all(tasks));
 });
 
 self.addEventListener("notificationclick", (event) => {

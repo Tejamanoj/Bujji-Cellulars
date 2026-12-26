@@ -9,6 +9,7 @@ import {
   formatIstDateTime,
   type AdminNotificationCategory,
 } from "@/lib/notifications/types";
+import { clearAppBadgeSafely, syncAppBadge } from "@/lib/notifications/app-badge";
 
 interface NotificationItem {
   id: string;
@@ -48,8 +49,14 @@ export default function AdminNotificationsPage() {
         { cache: "no-store" }
       );
       if (res.ok) {
-        const data = (await res.json()) as { notifications: NotificationItem[] };
+        const data = (await res.json()) as {
+          notifications: NotificationItem[];
+          unreadCount?: number;
+        };
         setItems(data.notifications || []);
+        if (typeof data.unreadCount === "number") {
+          void syncAppBadge(data.unreadCount);
+        }
       }
     } finally {
       setLoading(false);
@@ -65,19 +72,23 @@ export default function AdminNotificationsPage() {
 
   const handleMarkRead = async (id: string) => {
     await fetch(`/api/admin/notifications/${id}`, { method: "PATCH" });
-    setItems((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-    );
+    setItems((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+      void syncAppBadge(next.filter((n) => !n.isRead).length);
+      return next;
+    });
   };
 
   const handleMarkAll = async () => {
     await fetch("/api/admin/notifications/mark-all-read", { method: "POST" });
     setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    void clearAppBadgeSafely();
   };
 
   const handleClearAll = async () => {
     await fetch("/api/admin/notifications", { method: "DELETE" });
     setItems([]);
+    void clearAppBadgeSafely();
   };
 
   return (

@@ -19,6 +19,11 @@ import {
   formatIstDateTime,
   type AdminNotificationPreferences,
 } from "@/lib/notifications/types";
+import {
+  clearAppBadgeSafely,
+  isAppBadgeSupported,
+  syncAppBadge,
+} from "@/lib/notifications/app-badge";
 
 interface PushDeviceRow {
   id: string;
@@ -175,29 +180,55 @@ export function AdminNotificationAndSessionSettings() {
     }
   };
 
-  const handleSendTest = async () => {
+  const handleSendTest = async (mode: "push" | "badge" = "push") => {
     setBusy(true);
     setMsg("");
     setErr("");
     try {
       const res = await fetch("/api/admin/notifications/test", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
       });
       const data = (await res.json()) as {
         sent?: number;
+        badgeCount?: number;
         error?: string;
       };
-      if (!res.ok) setErr(data.error || "Failed to send test notification.");
-      else setMsg(`Test notification dispatched to ${data.sent ?? 0} device(s).`);
+      if (!res.ok) {
+        setErr(data.error || "Failed to send test notification.");
+      } else if (mode === "badge") {
+        const target = Math.max(1, data.badgeCount ?? 1);
+        const localOk = await syncAppBadge(target);
+        setMsg(
+          `Badge test sent (${target}) to ${data.sent ?? 0} device(s)${
+            localOk
+              ? " and updated on this device."
+              : isAppBadgeSupported()
+              ? "."
+              : " (Home Screen Badging API is supported on installed iOS/Android/desktop PWAs)."
+          }`
+        );
+      } else {
+        setMsg(`Test notification dispatched to ${data.sent ?? 0} device(s).`);
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleClearBadge = async () => {
+    await clearAppBadgeSafely();
+    setMsg("App icon badge cleared on this device.");
   };
 
   const handleRemoveDevice = async (id: string) => {
     await fetch(`/api/admin/notifications/subscriptions?id=${id}`, {
       method: "DELETE",
     });
+    if (devices.length <= 1) {
+      await clearAppBadgeSafely();
+    }
     await loadAll();
   };
 
@@ -312,10 +343,28 @@ export function AdminNotificationAndSessionSettings() {
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={handleSendTest}
+              onClick={() => void handleSendTest("push")}
             >
               <Send className="h-4 w-4" />
               Send Test Notification
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void handleSendTest("badge")}
+            >
+              Test Badge
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void handleClearBadge()}
+            >
+              Clear Badge
             </Button>
             <Button
               type="button"

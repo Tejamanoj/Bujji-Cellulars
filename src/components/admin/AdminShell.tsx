@@ -18,6 +18,7 @@ import {
 import { clearAdminClientCache } from "@/components/admin/useAdminState";
 import { AdminNotificationBell } from "@/components/admin/AdminNotificationBell";
 import { AdminSessionGuard } from "@/components/admin/AdminSessionGuard";
+import { clearAppBadgeSafely } from "@/lib/notifications/app-badge";
 
 const ADMIN_NAV = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
@@ -40,6 +41,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = async () => {
     clearAdminClientCache();
+    void clearAppBadgeSafely();
     let endpoint: string | undefined;
     try {
       if ("serviceWorker" in navigator) {

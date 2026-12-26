@@ -4,7 +4,31 @@ import {
   isCategoryEnabled,
   normalizePreferences,
   type AdminNotificationCategory,
+  type AdminNotificationPreferences,
 } from "@/lib/notifications/types";
+
+export async function getAdminUnreadCount(
+  userId: string,
+  prefs: AdminNotificationPreferences
+): Promise<number> {
+  if (!prefs.enabled) return 0;
+  try {
+    const rows = await prisma.adminNotification.findMany({
+      where: {
+        reads: {
+          none: { userId },
+        },
+      },
+      select: { category: true },
+      take: 200,
+    });
+    return rows.filter((r) =>
+      isCategoryEnabled(prefs, r.category as AdminNotificationCategory)
+    ).length;
+  } catch {
+    return 0;
+  }
+}
 
 let vapidConfigured = false;
 
@@ -134,12 +158,7 @@ export async function emitAdminNotification(
       },
     });
 
-    const payloadJson = JSON.stringify({
-      title: input.genericTitle,
-      body: input.genericBody,
-      url: input.targetUrl || "/admin/dashboard",
-      tag: `bujji-${input.category.toLowerCase()}`,
-    });
+    const unreadCountCache = new Map<string, number>();
 
     await Promise.allSettled(
       subs.map(async (sub) => {
@@ -151,6 +170,20 @@ export async function emitAdminNotification(
         if (!hasActiveSession && !sub.allowGenericWhenLoggedOut) {
           return;
         }
+
+        let badgeCount = unreadCountCache.get(sub.user.id);
+        if (badgeCount === undefined) {
+          badgeCount = await getAdminUnreadCount(sub.user.id, prefs);
+          unreadCountCache.set(sub.user.id, badgeCount);
+        }
+
+        const payloadJson = JSON.stringify({
+          title: input.genericTitle,
+          body: input.genericBody,
+          url: input.targetUrl || "/admin/dashboard",
+          tag: `bujji-${input.category.toLowerCase()}`,
+          badgeCount,
+        });
 
         const result = await sendWithRetry(sub, payloadJson);
         if (result === "GONE") {
@@ -174,23 +207,48 @@ export async function emitAdminNotification(
   }
 }
 
-export async function sendTestPushToUser(userId: string): Promise<{
+export async function sendTestPushToUser(
+  userId: string,
+  options?: { badgeTest?: boolean }
+): Promise<{
   sent: number;
   deactivated: number;
   failed: number;
+  badgeCount: number;
   vapidConfigured: boolean;
 }> {
   if (!ensureVapidConfigured()) {
-    return { sent: 0, deactivated: 0, failed: 0, vapidConfigured: false };
+    return {
+      sent: 0,
+      deactivated: 0,
+      failed: 0,
+      badgeCount: 0,
+      vapidConfigured: false,
+    };
   }
-  const subs = await prisma.adminPushSubscription.findMany({
-    where: { userId, isActive: true },
-  });
+  const [dbUser, subs] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { notificationPreferences: true },
+    }),
+    prisma.adminPushSubscription.findMany({
+      where: { userId, isActive: true },
+    }),
+  ]);
+  const prefs = normalizePreferences(dbUser?.notificationPreferences);
+  const actualUnread = await getAdminUnreadCount(userId, prefs);
+  const badgeCount = options?.badgeTest ? Math.max(1, actualUnread) : actualUnread;
+
   const payload = JSON.stringify({
-    title: "Bujji Cellulars Admin",
-    body: "Test alert — push notifications are working on this device.",
+    title: options?.badgeTest
+      ? "Bujji Cellulars Badge Test"
+      : "Bujji Cellulars Admin",
+    body: options?.badgeTest
+      ? `App icon badge updated to ${badgeCount}.`
+      : "Test alert — push notifications are working on this device.",
     url: "/admin/notifications",
-    tag: "bujji-test",
+    tag: options?.badgeTest ? "bujji-badge-test" : "bujji-test",
+    badgeCount,
   });
 
   let sent = 0;
@@ -214,5 +272,5 @@ export async function sendTestPushToUser(userId: string): Promise<{
       failed += 1;
     }
   }
-  return { sent, deactivated, failed, vapidConfigured: true };
+  return { sent, deactivated, failed, badgeCount, vapidConfigured: true };
 }

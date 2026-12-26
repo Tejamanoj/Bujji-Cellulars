@@ -8,6 +8,7 @@ import {
   type AdminNotificationCategory,
   type AdminNotificationPreferences,
 } from "@/lib/notifications/types";
+import { syncAppBadge } from "@/lib/notifications/app-badge";
 
 interface NotificationRow {
   id: string;
@@ -62,6 +63,7 @@ export function AdminNotificationBell() {
       };
       setItems(data.notifications || []);
       setUnreadCount(data.unreadCount || 0);
+      void syncAppBadge(data.unreadCount || 0);
       const allowSound = data.preferences?.soundEnabled !== false;
       setSoundEnabled(allowSound);
 
@@ -106,13 +108,18 @@ export function AdminNotificationBell() {
     setItems((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
     );
-    setUnreadCount((c) => Math.max(0, c - 1));
+    setUnreadCount((c) => {
+      const next = Math.max(0, c - 1);
+      void syncAppBadge(next);
+      return next;
+    });
   };
 
   const handleMarkAllRead = async () => {
     await fetch("/api/admin/notifications/mark-all-read", { method: "POST" });
     setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
     setUnreadCount(0);
+    void syncAppBadge(0);
   };
 
   return (
