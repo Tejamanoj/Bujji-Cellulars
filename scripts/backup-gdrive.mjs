@@ -90,7 +90,7 @@ export async function listDriveBackups(folderId, accessToken) {
     throw new Error(`Google Drive list failed (HTTP ${res.status}).`);
   }
   const data = await res.json();
-  return (data.files || []).map((f) => ({
+  return (data.files || []).filter(f => /^bujji-backup-(daily|monthly)-[0-9:-]+IST[.]dump[.]enc$/.test(f.name)).map((f) => ({
     id: f.id,
     name: f.name,
     size: Number(f.size || 0),

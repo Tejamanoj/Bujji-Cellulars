@@ -200,13 +200,13 @@ export async function POST(req: Request) {
     } else {
       const report = await generateBusinessReport(parsed.preset, parsed.from, parsed.to);
       const series = type === "daily_sales" ? report.dailySeries : report.monthlySeries;
-      headers = [type === "daily_sales" ? "Date (IST)" : "Month", "Orders", "UPI Sales (INR)", "COD Sales (INR)", "Refunds (INR)", "Repair Revenue (INR)", "Net Sales (INR)"];
-      keys = ["label", "orders", "upiSales", "codSales", "refunds", "repairRevenue", "netRevenue"];
+      headers = [type === "daily_sales" ? "Date (IST)" : "Month", "Orders", "UPI Sales (INR)", "COD Sales (INR)", "Shop Sales (INR)", "Refunds (INR)", "Repair Revenue (INR)", "Net Sales (INR)"];
+      keys = ["label", "orders", "upiSales", "codSales", "shopSales", "refunds", "repairRevenue", "netRevenue"];
       rows = series.map((s) => ({
         label: "date" in s ? s.date : s.month,
         orders: s.orders,
         upiSales: s.upiSales,
-        codSales: s.codSales,
+        codSales: s.codSales, shopSales: s.shopSales,
         refunds: s.refunds,
         repairRevenue: s.repairRevenue,
         netRevenue: s.netRevenue,

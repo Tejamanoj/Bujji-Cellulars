@@ -24,7 +24,7 @@ interface AccountUser {
   name: string;
   email: string;
   phone?: string | null;
-  role: "CUSTOMER" | "ADMIN";
+  role: "CUSTOMER" | "ADMIN" | "SHOP_OWNER" | "SUPER_ADMIN";
 }
 
 export default function AccountPage() {
@@ -395,7 +395,7 @@ export default function AccountPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {user.role === "ADMIN" && (
+          {user.role !== "CUSTOMER" && (
             <ButtonLink href="/admin/dashboard" variant="primary" size="md">
               <ShieldCheck className="h-4 w-4" />
               Open Admin Dashboard

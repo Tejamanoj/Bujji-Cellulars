@@ -1,3 +1,4 @@
+import { isStaffRole } from "@/lib/auth";
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -62,7 +63,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (record.user.role.name === "ADMIN") {
+    if (isStaffRole(record.user.role.name)) {
       const strong =
         newPassword.length >= 12 &&
         /[A-Z]/.test(newPassword) &&

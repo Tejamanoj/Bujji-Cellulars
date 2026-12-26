@@ -1,3 +1,4 @@
+import { isStaffRole } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { clearSessionCookie, getSessionUser } from "@/lib/auth";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
@@ -6,10 +7,10 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json().catch(() => ({}))) as { endpoint?: string };
     const user = await getSessionUser();
-    if (user?.role === "ADMIN" && (await isDatabaseAvailable())) {
+    if (user && isStaffRole(user.role) && (await isDatabaseAvailable())) {
       if (user.jti) {
         await prisma.adminSession.updateMany({
-          where: { jti: user.jti, revokedAt: null },
+          where: { jti: user.jti, userId: user.userId, revokedAt: null },
           data: { revokedAt: new Date() },
         });
       }

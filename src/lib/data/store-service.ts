@@ -612,7 +612,7 @@ export async function getProductBySlug(slug: string): Promise<ProductRecord | nu
 
   if (await isDatabaseAvailable()) {
     const row = await prisma.product.findUnique({
-      where: { slug },
+      where: { slug, isActive: true },
       include: {
         brand: true,
         category: true,
@@ -667,7 +667,7 @@ export async function authenticateUser(email: string, password: string) {
       userId: user.id,
       email: user.email,
       name: user.name,
-      role: user.role.name as "CUSTOMER" | "ADMIN",
+      role: user.role.name,
       sessionVersion: user.sessionVersion,
     };
   }
@@ -719,7 +719,7 @@ export async function registerCustomer(input: {
       userId: created.id,
       email: created.email,
       name: created.name,
-      role: created.role.name as "CUSTOMER" | "ADMIN",
+      role: created.role.name,
     };
   }
 
@@ -2874,12 +2874,16 @@ export async function createProductAdmin(
     warrantyInfo: string;
     stockQuantity: number;
     imageUrl: string;
+    extraImages?: string[];
+    isActive?: boolean;
+    purchasePrice?: number | null;
     specifications: Record<string, string>;
     isFeatured?: boolean;
     isTrending?: boolean;
   },
   adminId: string
 ): Promise<ProductRecord> {
+  const urls = [...new Set([input.imageUrl, ...(input.extraImages ?? [])])];
   const baseSlug = slugify(`${input.name}-${input.model}`);
   const slug = `${baseSlug}-${crypto.randomUUID().slice(0, 4)}`;
 
@@ -2898,6 +2902,8 @@ export async function createProductAdmin(
 
     const created = await prisma.product.create({
       data: {
+        isActive: input.isActive ?? true,
+        purchasePrice: input.purchasePrice ?? null,
         name: input.name,
         slug,
         model: input.model,
@@ -2911,7 +2917,7 @@ export async function createProductAdmin(
         isTrending: Boolean(input.isTrending),
         categoryId: category.id,
         brandId: brand.id,
-        images: { create: [{ url: input.imageUrl, altText: input.name, sortOrder: 0 }] },
+        images: { create: urls.map((url, sortOrder) => ({ url, altText: input.name, sortOrder })) },
         variants: {
           create: [
             {
@@ -2957,6 +2963,7 @@ export async function createProductAdmin(
       },
     });
 
+    invalidateCatalogCache();
     return mapPrismaProduct(created);
   }
 
@@ -2984,8 +2991,8 @@ export async function createProductAdmin(
       lowStockThreshold: 5,
       isFeatured: Boolean(input.isFeatured),
       isTrending: Boolean(input.isTrending),
-      isActive: true,
-      images: [{ id: `img-${crypto.randomUUID().slice(0, 6)}`, url: input.imageUrl, altText: input.name }],
+      isActive: input.isActive ?? true,
+      images: urls.map(url => ({ id: crypto.randomUUID(), url, altText: input.name })),
       variants: [
         {
           id: `var-${crypto.randomUUID().slice(0, 6)}`,
@@ -3027,6 +3034,7 @@ export async function deleteProductAdmin(productId: string, adminId: string) {
       where: { id: productId },
       data: { isActive: false },
     });
+    invalidateCatalogCache();
     await prisma.auditLog.create({
       data: {
         actorId: adminId,
@@ -3228,7 +3236,7 @@ export async function getAdminFullState(): Promise<{
         email: u.email,
         name: u.name,
         phone: u.phone,
-        role: u.role.name as "CUSTOMER" | "ADMIN",
+        role: u.role.name,
         isActive: u.isActive,
         createdAt: u.createdAt.toISOString(),
         orderCount: userOrders.length,

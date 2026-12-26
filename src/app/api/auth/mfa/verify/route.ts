@@ -1,3 +1,4 @@
+import { isStaffRole } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -62,7 +63,7 @@ export async function POST(req: Request) {
     if (
       !dbUser ||
       !dbUser.isActive ||
-      dbUser.role.name !== "ADMIN" ||
+      !isStaffRole(dbUser.role.name) || dbUser.role.name !== challenge.role ||
       dbUser.sessionVersion !== challenge.sessionVersion ||
       !dbUser.mfaEnabled ||
       !dbUser.mfaSecret
@@ -136,7 +137,7 @@ export async function POST(req: Request) {
       userId: dbUser.id,
       email: dbUser.email,
       name: dbUser.name,
-      role: "ADMIN" as const,
+      role: dbUser.role.name,
       sessionVersion: dbUser.sessionVersion,
     };
     await setSessionCookie(sessionUser);

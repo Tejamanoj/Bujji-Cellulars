@@ -1,3 +1,4 @@
+import { isStaffRole } from "@/lib/auth";
 import fs from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
@@ -58,7 +59,7 @@ export async function GET(
     }
 
     let isAuthorizedAdmin = false;
-    if (user.role === "ADMIN") {
+    if (isStaffRole(user.role)) {
       try {
         await requireAdmin();
         isAuthorizedAdmin = true;

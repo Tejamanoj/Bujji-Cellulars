@@ -143,7 +143,7 @@ export default function AdminReportsPage() {
             Business Reports (IST)
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            Verified UPI &amp; collected COD revenue, refunds, repair collections, and stock insights.
+            Shop sales, verified UPI &amp; collected COD revenue, refunds, repair collections, and stock insights.
           </p>
         </div>
         <Button
@@ -244,6 +244,7 @@ export default function AdminReportsPage() {
             <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
               <p className="text-xs font-medium text-[#64748B]">COD Collected</p>
               <p className="mt-1 text-lg font-bold text-[#111827]">{formatINR(report.kpis.codCollections)}</p>
+              <p>Shop sales {formatINR(report.kpis.shopCollections)}</p>
             </div>
             <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
               <p className="text-xs font-medium text-[#64748B] flex items-center gap-1"><Wrench className="h-3.5 w-3.5 text-emerald-600" />Repair Revenue (Collected)</p>

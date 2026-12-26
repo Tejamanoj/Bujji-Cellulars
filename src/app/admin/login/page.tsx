@@ -58,7 +58,7 @@ export default function AdminLoginPage() {
         setMfaCode("");
         return;
       }
-      if (data.user?.role !== "ADMIN") {
+      if (!["ADMIN", "SHOP_OWNER", "SUPER_ADMIN"].includes(data.user?.role ?? "")) {
         setError("This account does not have administrator privileges.");
         return;
       }

@@ -1,3 +1,4 @@
+import { isStaffRole } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { setMfaChallengeCookie, setSessionCookie } from "@/lib/auth";
 import { loginSchema } from "@/lib/validations/schemas";
@@ -28,17 +29,22 @@ export async function POST(req: Request) {
       );
     }
 
-    if (user.role === "ADMIN" && (await isDatabaseAvailable())) {
+    if (isStaffRole(user.role)) {
+      if (!(await isDatabaseAvailable())) return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
       const dbUser = await prisma.user.findUnique({
         where: { id: user.userId },
-        select: { mfaEnabled: true, mfaSecret: true, sessionVersion: true },
+        select: { isActive: true, role: { select: { name: true } }, mfaEnabled: true, mfaSecret: true, sessionVersion: true },
       });
-      if (dbUser?.mfaEnabled && dbUser.mfaSecret) {
+      if (!dbUser?.isActive || dbUser.role.name !== user.role || dbUser.sessionVersion !== user.sessionVersion ||
+          (dbUser.mfaEnabled && !dbUser.mfaSecret)) {
+        return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+      }
+      if (dbUser.mfaEnabled && dbUser.mfaSecret) {
         await setMfaChallengeCookie({
           userId: user.userId,
           email: user.email,
           name: user.name,
-          role: "ADMIN",
+          role: user.role,
           sessionVersion: dbUser.sessionVersion,
         });
         return NextResponse.json(

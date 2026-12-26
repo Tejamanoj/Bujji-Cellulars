@@ -6,7 +6,6 @@ import path from "path";
 import { encryptBackupBuffer } from "./backup-crypto.mjs";
 import {
   getGoogleAccessToken,
-  rotateOldDriveBackups,
   uploadEncryptedBackupToDrive,
 } from "./backup-gdrive.mjs";
 
@@ -80,8 +79,7 @@ async function main() {
     const accessToken = await getGoogleAccessToken();
     const uploaded = await uploadEncryptedBackupToDrive(encrypted, fileName, folderId, accessToken);
 
-    // Rotate ONLY after new upload succeeded and size matched
-    const deletedCount = await rotateOldDriveBackups(folderId, accessToken, uploaded.id, 30, 12);
+    // Retention runs only after the weekly isolated restore succeeds.
 
     await sendCallback({
       triggerType,
@@ -99,10 +97,10 @@ async function main() {
     });
 
     console.log(
-      `Backup succeeded: ${fileName} (${encrypted.length} bytes, rotated ${deletedCount} old files).`
+      `Backup succeeded: ${fileName} (${encrypted.length} bytes).`
     );
-  } catch (err) {
-    const safeMsg = err instanceof Error ? err.message.slice(0, 240) : "Unknown backup failure";
+  } catch {
+    const safeMsg = "Database backup failed. Check database, encryption and storage configuration.";
     await sendCallback({
       triggerType,
       status: "FAILED",

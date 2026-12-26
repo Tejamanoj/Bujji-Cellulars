@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   CheckCircle2,
   ExternalLink,
@@ -52,6 +52,7 @@ export default function AdminRepairsPage() {
   const [payAmountMap, setPayAmountMap] = useState<Record<string, string>>({});
   const [payMethodMap, setPayMethodMap] = useState<Record<string, "CASH" | "UPI" | "CARD_AT_STORE">>({});
 
+  const walkInKey = useRef("");
   const handleAddWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setMessage("");
@@ -60,11 +61,13 @@ export default function AdminRepairsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...walkIn,
+        idempotencyKey: (walkInKey.current ||= crypto.randomUUID()),
         estimatedCost: walkIn.estimatedCost ? Number(walkIn.estimatedCost) : undefined,
         advanceAmount: Number(walkIn.advanceAmount) || 0,
       }),
     });
     if (res.ok) {
+      walkInKey.current = "";
       setShowWalkIn(false);
       setWalkIn({
         customerName: "",
@@ -79,9 +82,13 @@ export default function AdminRepairsPage() {
       });
       setMessage("Walk-in repair added.");
       await refresh();
+    } else {
+      setMessage("Could not confirm the repair. Check the repair list before retrying.");
     }
   };
 
+  const keys = useRef(new Map<string, string>());
+  const pending = useRef(new Set<string>());
   const handleRecordPayment = async (
     repairId: string,
     kind: "ADVANCE" | "BALANCE",
@@ -89,20 +96,30 @@ export default function AdminRepairsPage() {
   ) => {
     const amount = Number(payAmountMap[repairId] || "0");
     if (amount <= 0) return;
-    const res = await fetch(`/api/admin/repairs/${repairId}/payments`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount,
-        method: payMethodMap[repairId] || "CASH",
-        kind,
-        markDelivered,
-      }),
-    });
-    if (res.ok) {
+    if (pending.current.has(repairId)) return;
+    pending.current.add(repairId);
+    const method = payMethodMap[repairId] || "CASH";
+    const intent = JSON.stringify([repairId, kind, amount, method, markDelivered]);
+    const idempotencyKey = keys.current.get(intent) ?? crypto.randomUUID();
+    keys.current.set(intent, idempotencyKey);
+    try {
+      const res = await fetch(`/api/admin/repairs/${repairId}/payments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount, method, kind, markDelivered, idempotencyKey }),
+      });
+      if (!res.ok && res.status !== 409) {
+        setMessage("Could not confirm payment. Check payment history before retrying.");
+        return;
+      }
       setPayAmountMap((p) => ({ ...p, [repairId]: "" }));
-      setMessage(markDelivered ? "Payment saved & repair marked delivered." : "Repair payment saved.");
+      setMessage(res.ok ? "Repair payment saved." : "Check payment history. This payment may already be recorded.");
       await refresh();
+      keys.current.delete(intent);
+    } catch {
+      setMessage("Check payment history before retrying.");
+    } finally {
+      pending.current.delete(repairId);
     }
   };
 

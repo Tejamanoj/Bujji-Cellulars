@@ -24,6 +24,7 @@ const walkInRepairSchema = z.object({
   ]),
   issueDescription: z.string().trim().min(3).max(500),
   estimatedCost: z.coerce.number().min(0).max(500_000).optional(),
+  idempotencyKey: z.string().trim().min(6).max(80),
   advanceAmount: z.coerce.number().min(0).max(500_000).optional().default(0),
   advanceMethod: z.enum(["CASH", "UPI", "CARD_AT_STORE"]).default("CASH"),
 });
@@ -67,6 +68,7 @@ export async function POST(req: Request) {
             ? {
                 payments: {
                   create: {
+                    idempotencyKey: parsed.idempotencyKey,
                     amount: parsed.advanceAmount,
                     method: parsed.advanceMethod,
                     kind: "ADVANCE",
@@ -112,6 +114,9 @@ export async function POST(req: Request) {
       { status: 201, headers: NO_STORE }
     );
   } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+      return NextResponse.json({ error: "Check existing repairs before retrying." }, { status: 409, headers: NO_STORE });
+    }
     return handleApiError(error);
   }
 }

@@ -65,6 +65,7 @@ export async function verifySessionToken(
 ): Promise<SessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
+    if (payload.purpose !== undefined) return null;
     if (
       typeof payload.userId !== "string" ||
       typeof payload.email !== "string" ||
@@ -113,7 +114,8 @@ export async function setSessionCookie(
     finalPayload = { ...payload, jti };
     try {
       const { isDatabaseAvailable, prisma } = await import("@/lib/db");
-      if (await isDatabaseAvailable()) {
+      if (!(await isDatabaseAvailable())) throw new Error();
+      {
         const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000);
         await prisma.adminSession.create({
           data: {
@@ -127,7 +129,7 @@ export async function setSessionCookie(
         });
       }
     } catch {
-      // Do not crash login if session table isn't migrated yet
+      throw new AuthError("Unable to start staff session.", 503);
     }
   }
 
@@ -249,15 +251,8 @@ export const requireStaff = cache(async (): Promise<SessionPayload> => {
     "@/lib/db"
   );
   const dbReady = await isDatabaseAvailable();
-  if (!dbReady) {
-    if (process.env.NODE_ENV === "production") {
-      throw new AuthError(
-        "Unable to verify administrator session right now.",
-        503
-      );
-    }
-    return user;
-  }
+  if (!dbReady) throw new AuthError("Cannot verify staff session.", 503);
+  if (!user.jti) throw new AuthError("Please sign in again.", 401);
 
   // Run user and session checks in parallel to cut cross-region DB RTT in half.
   const nowPerf = performance.now();
@@ -280,12 +275,12 @@ export const requireStaff = cache(async (): Promise<SessionPayload> => {
           .findUnique({
             where: { jti: user.jti },
             select: {
+              userId: true, sessionVersion: true,
               revokedAt: true,
               expiresAt: true,
               lastActivityAt: true,
             },
           })
-          .catch(() => null)
       : Promise.resolve(null),
     needTimeoutFetch
       ? prisma.storeSettings
@@ -293,13 +288,15 @@ export const requireStaff = cache(async (): Promise<SessionPayload> => {
             where: { id: "default" },
             select: { adminSessionTimeoutMinutes: true },
           })
-          .catch(() => null)
       : Promise.resolve(null),
-  ]);
+  ]).catch(() => { throw new AuthError("Cannot verify staff session.", 503); });
 
+  if (!session || session.userId !== user.userId || session.sessionVersion !== user.sessionVersion) {
+    throw new AuthError("Please sign in again.", 401);
+  }
   markDatabaseHealthy();
 
-  if (!dbUser || !dbUser.isActive || !isStaffRole(dbUser.role.name)) {
+  if (!dbUser || !dbUser.isActive || dbUser.role.name !== user.role || !isStaffRole(dbUser.role.name)) {
     throw new AuthError("Administrator session is no longer valid", 401);
   }
   if (dbUser.sessionVersion !== user.sessionVersion) {

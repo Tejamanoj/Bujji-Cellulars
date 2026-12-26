@@ -36,6 +36,9 @@ export const productInputSchema = z.object({
   warrantyInfo: z.string().trim().min(2).max(200),
   stockQuantity: z.coerce.number().int().min(0),
   imageUrl: z.string().trim().min(1),
+  extraImages: z.array(z.string().trim().min(1)).max(20).optional(),
+  isActive: z.boolean().optional(),
+  purchasePrice: z.number().nonnegative().nullable().optional(),
   specifications: z.record(z.string(), z.string()).default({}),
   variants: z
     .array(

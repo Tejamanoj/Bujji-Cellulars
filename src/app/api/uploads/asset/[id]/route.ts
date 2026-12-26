@@ -1,3 +1,4 @@
+import { isStaffRole } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { getSessionUser, requireAdmin } from "@/lib/auth";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
@@ -67,7 +68,7 @@ export async function GET(
 
     const isOwner = Boolean(asset.ownerId && asset.ownerId === user.userId);
     let isAuthorizedAdmin = false;
-    if (!isOwner && user.role === "ADMIN") {
+    if (!isOwner && isStaffRole(user.role)) {
       try {
         await requireAdmin();
         isAuthorizedAdmin = true;

@@ -11,7 +11,7 @@ import { handleApiError, HttpError } from "@/lib/api-helpers";
 const NO_STORE = { "Cache-Control": "private, no-store, max-age=0" };
 
 const quickSaleSchema = z.object({
-  idempotencyKey: z.string().trim().min(6).max(80).optional(),
+  idempotencyKey: z.string().trim().min(6).max(80),
   customerName: z.string().trim().max(80).optional().nullable(),
   customerPhone: z.string().trim().max(20).optional().nullable(),
   paymentMethod: z.enum(["CASH", "UPI", "CARD_AT_STORE"]),
@@ -206,7 +206,7 @@ export async function POST(req: Request) {
       const sale = await tx.quickSale.create({
         data: {
           billNumber,
-          idempotencyKey: parsed.idempotencyKey || null,
+          idempotencyKey: parsed.idempotencyKey,
           customerName: parsed.customerName || null,
           customerPhone: parsed.customerPhone || null,
           paymentMethod: parsed.paymentMethod,

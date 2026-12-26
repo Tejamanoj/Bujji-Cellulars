@@ -137,7 +137,7 @@ export async function emitAdminNotification(
         isActive: true,
         user: {
           isActive: true,
-          role: { name: "ADMIN" },
+          role: { name: { in: ["ADMIN", "SHOP_OWNER", "SUPER_ADMIN"] } },
         },
       },
       include: {

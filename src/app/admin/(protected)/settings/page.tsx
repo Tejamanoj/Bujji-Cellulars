@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { AdminNotificationAndSessionSettings } from "@/components/admin/AdminNotificationAndSessionSettings";
-import { AdminBackupAndStorageSettings } from "@/components/admin/AdminBackupAndStorageSettings";
 import type { StoreSettingsRecord } from "@/types/domain";
 
 export default function AdminSettingsPage() {
@@ -734,7 +733,6 @@ export default function AdminSettingsPage() {
       <AdminNotificationAndSessionSettings />
 
       {/* Encrypted Database Backup & Storage Monitoring */}
-      <AdminBackupAndStorageSettings />
 
       {/* On-Demand Inventory Reservation Cleanup */}
       <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-3">

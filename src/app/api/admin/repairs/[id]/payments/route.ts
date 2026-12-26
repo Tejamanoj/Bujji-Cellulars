@@ -7,7 +7,7 @@ import { handleApiError } from "@/lib/api-helpers";
 const NO_STORE = { "Cache-Control": "private, no-store, max-age=0" };
 
 const paymentSchema = z.object({
-  idempotencyKey: z.string().trim().min(6).max(80).optional(),
+  idempotencyKey: z.string().trim().min(6).max(80),
   amount: z.coerce.number().positive().max(500_000),
   method: z.enum(["CASH", "UPI", "CARD_AT_STORE"]),
   kind: z.enum(["ADVANCE", "BALANCE", "REFUND"]),
@@ -84,10 +84,11 @@ export async function POST(
     }
 
     const payment = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "RepairBooking" WHERE "id" = ${id} FOR UPDATE`;
       const created = await tx.repairPayment.create({
         data: {
           repairBookingId: id,
-          idempotencyKey: parsed.idempotencyKey || null,
+          idempotencyKey: parsed.idempotencyKey,
           amount: parsed.amount,
           method: parsed.method,
           kind: parsed.kind,

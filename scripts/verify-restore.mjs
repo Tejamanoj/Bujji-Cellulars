@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { decryptBackupBuffer } from "./backup-crypto.mjs";
 import {
+  rotateOldDriveBackups,
   downloadDriveBackup,
   getGoogleAccessToken,
   listDriveBackups,
@@ -17,7 +18,10 @@ async function main() {
   if (!restoreDbUrl) {
     throw new Error("VERIFY_RESTORE_DATABASE_URL is required (must be isolated temp Postgres).");
   }
-  if (!restoreDbUrl.includes("localhost") && !restoreDbUrl.includes("127.0.0.1")) {
+  const target = new URL(restoreDbUrl);
+  if (!["postgresql:", "postgres:"].includes(target.protocol) ||
+      !["localhost", "127.0.0.1"].includes(target.hostname) ||
+      target.pathname !== "/bujji_restore_verify" || target.search || target.hash) {
     throw new Error("Refusing to run restore verification against a non-local database URL.");
   }
 
@@ -34,10 +38,10 @@ async function main() {
 
   const tmpFile = path.join(os.tmpdir(), `bujji-verify-${Date.now()}.dump`);
   try {
-    fs.writeFileSync(tmpFile, plain);
+    fs.writeFileSync(tmpFile, plain, { mode: 0o600, flag: "wx" });
     execFileSync(
       "pg_restore",
-      ["--no-owner", "--no-acl", "--clean", "--if-exists", "--dbname", restoreDbUrl, tmpFile],
+      ["--no-owner", "--no-acl", "--single-transaction", "--dbname", restoreDbUrl, tmpFile],
       { stdio: ["ignore", "pipe", "pipe"] }
     );
     const out = execFileSync(
@@ -51,6 +55,7 @@ async function main() {
       ],
       { encoding: "utf8" }
     );
+    await rotateOldDriveBackups(folderId, accessToken, latest.id, 30, 12);
     console.log("Isolated restore verification succeeded:\n" + out.trim());
   } finally {
     try {
@@ -61,7 +66,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("Restore verification failed:", err instanceof Error ? err.message : err);
+main().catch(() => {
+  console.error("Restore verification failed. Check the isolated database and backup settings.");
   process.exit(1);
 });

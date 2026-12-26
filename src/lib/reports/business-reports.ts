@@ -86,7 +86,7 @@ export interface BusinessReportData {
     yearlyRevenue: number;
     rangeNetRevenue: number;
     upiCollections: number;
-    codCollections: number;
+    codCollections: number; shopCollections: number;
     refundAmount: number;
     repairRevenueCollected: number;
     totalOrders: number;
@@ -98,7 +98,7 @@ export interface BusinessReportData {
   dailySeries: Array<{
     date: string;
     upiSales: number;
-    codSales: number;
+    codSales: number; shopSales: number;
     refunds: number;
     repairRevenue: number;
     netRevenue: number;
@@ -107,7 +107,7 @@ export interface BusinessReportData {
   monthlySeries: Array<{
     month: string;
     upiSales: number;
-    codSales: number;
+    codSales: number; shopSales: number;
     refunds: number;
     repairRevenue: number;
     netRevenue: number;
@@ -139,15 +139,16 @@ export async function generateBusinessReport(
   const todayBounds = getIstDayBoundsUtc(nowIst);
 
   const earliestStart = new Date(
-    Math.min(range.start.getTime(), yearStart.getTime())
+    Math.min(range.start.getTime(), yearStart.getTime(), weekStart.getTime())
   );
   const latestEnd = new Date(
     Math.max(range.end.getTime(), todayBounds.end.getTime())
   );
 
-  const [orders, repairs, lowStockInventories] = await Promise.all([
+  const window = { gte: earliestStart, lte: latestEnd };
+  const [orders, repairs, sales, payments, lowStockInventories] = await Promise.all([
     prisma.order.findMany({
-      where: { createdAt: { gte: earliestStart, lte: latestEnd } },
+      where: { OR: [{ createdAt: window }, { payment: { verifiedAt: window } }, { payment: { refundedAt: window } }] },
       select: {
         id: true,
         status: true,
@@ -162,7 +163,7 @@ export async function generateBusinessReport(
             status: true,
             amount: true,
             verifiedAt: true,
-            refundedAt: true,
+            refundedAt: true, refundAmount: true,
           },
         },
       },
@@ -177,6 +178,16 @@ export async function generateBusinessReport(
         estimatedCost: true,
         updatedAt: true,
       },
+    }),
+    prisma.quickSale.findMany({
+      where: { createdAt: window },
+      select: { amountPaid: true, createdAt: true, items: {
+        select: { productName: true, quantity: true, totalPrice: true },
+      } },
+    }),
+    prisma.repairPayment.findMany({
+      where: { createdAt: window },
+      select: { amount: true, kind: true, createdAt: true },
     }),
     prisma.inventory.findMany({
       select: {
@@ -193,6 +204,7 @@ export async function generateBusinessReport(
   let yearlyRevenue = 0;
   let upiCollections = 0;
   let codCollections = 0;
+  let shopCollections = 0;
   let refundAmount = 0;
   let totalOrders = 0;
   let cancelledOrders = 0;
@@ -205,7 +217,7 @@ export async function generateBusinessReport(
     {
       date: string;
       upiSales: number;
-      codSales: number;
+      codSales: number; shopSales: number;
       refunds: number;
       repairRevenue: number;
       netRevenue: number;
@@ -217,7 +229,7 @@ export async function generateBusinessReport(
     {
       month: string;
       upiSales: number;
-      codSales: number;
+      codSales: number; shopSales: number;
       refunds: number;
       repairRevenue: number;
       netRevenue: number;
@@ -235,7 +247,7 @@ export async function generateBusinessReport(
       row = {
         date,
         upiSales: 0,
-        codSales: 0,
+        codSales: 0, shopSales: 0,
         refunds: 0,
         repairRevenue: 0,
         netRevenue: 0,
@@ -252,7 +264,7 @@ export async function generateBusinessReport(
       row = {
         month,
         upiSales: 0,
-        codSales: 0,
+        codSales: 0, shopSales: 0,
         refunds: 0,
         repairRevenue: 0,
         netRevenue: 0,
@@ -263,21 +275,14 @@ export async function generateBusinessReport(
     return row;
   };
 
-  for (const order of orders) {
-    const t = order.createdAt.getTime();
-    const inRange = t >= range.start.getTime() && t <= range.end.getTime();
-    const p = order.payment;
-    const amount = Number(p?.amount?.toString() ?? order.totalAmount.toString());
-
-    const isVerifiedUpi =
-      p?.method === "UPI_QR" && p?.status === "VERIFIED";
-    const isCollectedCod =
-      p?.method === "CASH_ON_DELIVERY" && p?.status === "CASH_COLLECTED";
-    const isRefunded = p?.status === "REFUNDED";
-
-    const netContribution =
-      (isVerifiedUpi || isCollectedCod ? amount : 0) - (isRefunded ? amount : 0);
-
+  const inRange = (at: Date) => at >= range.start && at <= range.end;
+  const buckets = (at: Date) => [
+    ensureDaily(formatIstDateKey(at)), ensureMonthly(formatIstMonthKey(at)),
+  ];
+  function record(at: Date, channel: "upiSales" | "codSales" | "shopSales" | "refunds",
+    amount: number, items: (typeof orders)[number]["items"] = []) {
+    const t = at.getTime();
+    const netContribution = channel === "refunds" ? -amount : amount;
     if (t >= yearStart.getTime() && t <= todayBounds.end.getTime()) {
       yearlyRevenue += netContribution;
     }
@@ -291,48 +296,47 @@ export async function generateBusinessReport(
       todaySales += netContribution;
     }
 
-    if (inRange) {
-      totalOrders += 1;
-      if (order.status === "CANCELLED") cancelledOrders += 1;
-
-      const dayKey = formatIstDateKey(order.createdAt);
-      const monthKey = formatIstMonthKey(order.createdAt);
-      const dRow = ensureDaily(dayKey);
-      const mRow = ensureMonthly(monthKey);
-      dRow.orders += 1;
-      mRow.orders += 1;
-
-      if (isVerifiedUpi) {
-        upiCollections += amount;
-        dRow.upiSales += amount;
-        mRow.upiSales += amount;
-      }
-      if (isCollectedCod) {
-        codCollections += amount;
-        dRow.codSales += amount;
-        mRow.codSales += amount;
-      }
-      if (isRefunded) {
-        refundAmount += amount;
-        dRow.refunds += amount;
-        mRow.refunds += amount;
-      }
-      dRow.netRevenue = dRow.upiSales + dRow.codSales - dRow.refunds;
-      mRow.netRevenue = mRow.upiSales + mRow.codSales - mRow.refunds;
-
-      if (isVerifiedUpi || isCollectedCod) {
-        for (const item of order.items) {
-          const existing = productSalesMap.get(item.productName) || {
-            productName: item.productName,
-            quantitySold: 0,
-            revenue: 0,
-          };
-          existing.quantitySold += item.quantity;
-          existing.revenue += Number(item.totalPrice.toString());
-          productSalesMap.set(item.productName, existing);
-        }
-      }
+    if (!inRange(at)) return;
+    if (channel === "upiSales") upiCollections += amount;
+    if (channel === "codSales") codCollections += amount;
+    if (channel === "shopSales") shopCollections += amount;
+    if (channel === "refunds") refundAmount += amount;
+    for (const row of buckets(at)) {
+      row[channel] += amount;
+      row.netRevenue += netContribution;
     }
+    for (const item of items) {
+      const entry = productSalesMap.get(item.productName) ??
+        { productName: item.productName, quantitySold: 0, revenue: 0 };
+      entry.quantitySold += item.quantity;
+      entry.revenue += Number(item.totalPrice);
+      productSalesMap.set(item.productName, entry);
+    }
+  }
+
+  for (const order of orders) {
+    if (inRange(order.createdAt)) {
+      totalOrders++;
+      if (order.status === "CANCELLED") cancelledOrders++;
+      for (const row of buckets(order.createdAt)) row.orders++;
+    }
+    const p = order.payment;
+    if (!p) continue;
+    if (p.status === "VERIFIED" || p.status === "CASH_COLLECTED" ||
+        (p.verifiedAt && (p.status === "REFUND_REQUIRED" || p.status === "REFUNDED"))) {
+      record(p.verifiedAt ?? order.createdAt, p.method === "UPI_QR" ? "upiSales" : "codSales",
+        Number(p.amount), order.items);
+    }
+    if (p.status === "REFUNDED" && p.refundedAt) {
+      record(p.refundedAt, "refunds", Number(p.refundAmount ?? p.amount));
+    }
+  }
+  for (const sale of sales) record(sale.createdAt, "shopSales", Number(sale.amountPaid), sale.items);
+  for (const payment of payments) {
+    if (!inRange(payment.createdAt)) continue;
+    const net = Number(payment.amount) * (payment.kind === "REFUND" ? -1 : 1);
+    repairRevenueCollected += net;
+    for (const row of buckets(payment.createdAt)) row.repairRevenue += net;
   }
 
   for (const rep of repairs) {
@@ -342,15 +346,6 @@ export async function generateBusinessReport(
 
     if (rep.status === "COMPLETED") {
       completedRepairs += 1;
-      // Separate repair revenue only when finalized/collected cost is recorded
-      const collected = rep.finalCost ? Number(rep.finalCost.toString()) : 0;
-      if (collected > 0) {
-        repairRevenueCollected += collected;
-        const dRow = ensureDaily(formatIstDateKey(rep.updatedAt));
-        const mRow = ensureMonthly(formatIstMonthKey(rep.updatedAt));
-        dRow.repairRevenue += collected;
-        mRow.repairRevenue += collected;
-      }
     } else if (rep.status !== "CANCELLED") {
       pendingRepairs += 1;
     }
@@ -373,8 +368,9 @@ export async function generateBusinessReport(
       weeklySales: Number(weeklySales.toFixed(2)),
       monthlyRevenue: Number(monthlyRevenue.toFixed(2)),
       yearlyRevenue: Number(yearlyRevenue.toFixed(2)),
-      rangeNetRevenue: Number((upiCollections + codCollections - refundAmount).toFixed(2)),
+      rangeNetRevenue: Number((upiCollections + codCollections + shopCollections - refundAmount).toFixed(2)),
       upiCollections: Number(upiCollections.toFixed(2)),
+      shopCollections: Number(shopCollections.toFixed(2)),
       codCollections: Number(codCollections.toFixed(2)),
       refundAmount: Number(refundAmount.toFixed(2)),
       repairRevenueCollected: Number(repairRevenueCollected.toFixed(2)),

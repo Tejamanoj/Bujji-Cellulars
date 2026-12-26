@@ -25,10 +25,15 @@ export async function GET() {
     const [orders, quickSales, repairPayments, pendingPaymentsCount] =
       await Promise.all([
         prisma.order.findMany({
-          where: { createdAt: { gte: start, lte: end } },
+          where: { OR: [
+            { createdAt: { gte: start, lte: end } },
+            { payment: { verifiedAt: { gte: start, lte: end } } },
+            { payment: { refundedAt: { gte: start, lte: end } } },
+          ] },
           select: {
             totalAmount: true,
-            payment: { select: { method: true, status: true, amount: true } },
+            createdAt: true,
+            payment: { select: { verifiedAt: true, refundedAt: true, refundAmount: true, method: true, status: true, amount: true } },
             items: {
               select: {
                 quantity: true,
@@ -42,7 +47,7 @@ export async function GET() {
           .findMany({
             where: { createdAt: { gte: start, lte: end } },
             select: {
-              totalAmount: true,
+              amountPaid: true,
               paymentMethod: true,
               items: {
                 select: {
@@ -52,14 +57,12 @@ export async function GET() {
                 },
               },
             },
-          })
-          .catch(() => []),
+          }),
         prisma.repairPayment
           .findMany({
             where: { createdAt: { gte: start, lte: end } },
             select: { amount: true, method: true, kind: true },
-          })
-          .catch(() => []),
+          }),
         prisma.payment.count({
           where: { status: "PENDING_VERIFICATION" },
         }),
@@ -77,9 +80,18 @@ export async function GET() {
 
     for (const o of orders) {
       const amt = Number(o.payment?.amount?.toString() ?? o.totalAmount.toString());
-      if (o.payment?.method === "UPI_QR" && o.payment?.status === "VERIFIED") {
+      const p = o.payment;
+      if (!p) continue;
+      if (p.status === "REFUNDED" && p.refundedAt && p.refundedAt >= start && p.refundedAt <= end) {
+        refunds += Number(p.refundAmount ?? p.amount);
+      }
+      const at = p.verifiedAt ?? o.createdAt;
+      if (at < start || at > end) continue;
+      if (p.status === "VERIFIED" || p.status === "CASH_COLLECTED" ||
+          (p.verifiedAt && (p.status === "REFUNDED" || p.status === "REFUND_REQUIRED"))) {
         onlineSales += amt;
-        upiReceived += amt;
+        if (p.method === "UPI_QR") upiReceived += amt;
+        else cashReceived += amt;
         for (const it of o.items) {
           const buy = it.product?.purchasePrice
             ? Number(it.product.purchasePrice.toString())
@@ -89,28 +101,11 @@ export async function GET() {
             estimatedGrossProfit += Number(it.totalPrice.toString()) - buy * it.quantity;
           }
         }
-      } else if (
-        o.payment?.method === "CASH_ON_DELIVERY" &&
-        o.payment?.status === "CASH_COLLECTED"
-      ) {
-        onlineSales += amt;
-        cashReceived += amt;
-        for (const it of o.items) {
-          const buy = it.product?.purchasePrice
-            ? Number(it.product.purchasePrice.toString())
-            : null;
-          if (buy !== null) {
-            hasProfitCostData = true;
-            estimatedGrossProfit += Number(it.totalPrice.toString()) - buy * it.quantity;
-          }
-        }
-      } else if (o.payment?.status === "REFUNDED") {
-        refunds += amt;
       }
     }
 
     for (const s of quickSales) {
-      const amt = Number(s.totalAmount.toString());
+      const amt = Number(s.amountPaid.toString());
       shopSales += amt;
       if (s.paymentMethod === "CASH") cashReceived += amt;
       else if (s.paymentMethod === "UPI") upiReceived += amt;

@@ -251,22 +251,15 @@ export default function AdminProductsPage() {
             `${brand.trim()} ${name.trim()} available at Bujji Cellulars with official warranty.`,
           imageUrl,
           specifications: specs,
+          extraImages,
+          isActive: publishNow,
+          purchasePrice: purchasePrice.trim() ? Number(purchasePrice) : null,
         }),
       });
       const body = (await res.json()) as { product?: { id: string }; error?: string };
       if (!res.ok) {
         setError(body.error || "Could not save product.");
       } else {
-        if (body.product?.id && (!publishNow || purchasePrice)) {
-          await fetch(`/api/admin/products/${body.product.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...(!publishNow ? { isActive: false } : {}),
-              ...(purchasePrice ? { purchasePrice: Number(purchasePrice) } : {}),
-            }),
-          });
-        }
         setMessage(publishNow ? "Product published to live shop!" : "Saved as draft (hidden from customers).");
         setName("");
         setModel("");
