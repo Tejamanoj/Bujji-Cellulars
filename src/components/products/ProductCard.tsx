@@ -8,14 +8,17 @@ import { formatINR } from "@/lib/utilities/cn";
 import { optimizeCloudinaryUrl } from "@/lib/utilities/cloudinary-url";
 import { HoverLiftCard } from "@/components/ui/MotionPrimitives";
 import { Badge } from "@/components/ui/Badge";
+import { useRouter } from "next/navigation";
 import { useCart } from "@/components/cart/CartProvider";
+import { savePendingCartAction } from "@/lib/security/safe-redirect";
 
 interface ProductCardProps {
   product: ProductSummary;
 }
 
 export function ProductCard({ product }: ProductCardProps) {
-  const { addItem, items } = useCart();
+  const router = useRouter();
+  const { addItem, items, isAuthenticated, showNotice } = useCart();
   const line = items.find(item => item.key === `${product.id}:default`);
   const atLimit = (line?.quantity ?? 0) >= (product.quickAddLimit ?? 0);
 
@@ -28,7 +31,7 @@ export function ProductCard({ product }: ProductCardProps) {
 
   const handleQuickAdd = () => {
     if (!product.inStock || !product.quickAddLimit || atLimit) return;
-    addItem({
+    const item = {
       productId: product.id,
       slug: product.slug,
       name: product.name,
@@ -36,7 +39,14 @@ export function ProductCard({ product }: ProductCardProps) {
       unitPrice: product.price,
       quantity: 1,
       maxStock: product.quickAddLimit,
-    });
+    };
+    if (!isAuthenticated) {
+      savePendingCartAction({ ...item, redirectCheckout: false });
+      showNotice("Please sign in to continue.");
+      router.push(`/account?next=${encodeURIComponent(`/products/${product.slug}`)}`);
+      return;
+    }
+    addItem(item);
   };
 
   return (
@@ -46,6 +56,9 @@ export function ProductCard({ product }: ProductCardProps) {
         className="relative aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] p-5"
       >
         <div className="absolute left-1.5 top-1.5 z-10 flex flex-wrap items-center gap-1.5">
+          {(product.isDemo || product.slug.startsWith("demo-")) && (
+            <Badge variant="neutral">Sample Listing</Badge>
+          )}
           {!product.inStock && (
             <Badge variant="neutral">Out of Stock</Badge>
           )}

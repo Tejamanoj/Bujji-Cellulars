@@ -29,6 +29,12 @@ export async function POST(req: Request) {
     }
 
     const session = await getSessionUser();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Please sign in to place an order." },
+        { status: 401 }
+      );
+    }
     const body = await req.json();
     const parsed = checkoutOrderSchema.parse(body);
 
@@ -39,7 +45,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const order = await placeOrderTransaction(parsed, session?.userId);
+    const order = await placeOrderTransaction(parsed, session.userId);
     return NextResponse.json({ order }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

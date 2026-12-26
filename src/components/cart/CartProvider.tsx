@@ -35,6 +35,10 @@ interface CartContextValue {
   couponDiscount: number;
   mounted: boolean;
   toastActive: boolean;
+  isAuthenticated: boolean;
+  authChecked: boolean;
+  setIsAuthenticated: (val: boolean) => void;
+  showNotice: (msg: string) => void;
   addItem: (item: Omit<CartLineItem, "key"> & { key?: string }) => void;
   removeItem: (key: string) => void;
   updateQuantity: (key: string, quantity: number) => void;
@@ -51,6 +55,33 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { user?: { id?: string } | null } | null) => {
+        if (!active) return;
+        const loggedIn = Boolean(data?.user?.id);
+        setIsAuthenticated(loggedIn);
+        if (loggedIn) {
+          try {
+            window.localStorage.setItem("bc_existing_customer", "1");
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -171,6 +202,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       couponDiscount,
       mounted,
       toastActive,
+      isAuthenticated,
+      authChecked,
+      setIsAuthenticated,
+      showNotice: showToast,
       addItem,
       removeItem,
       updateQuantity,
@@ -185,6 +220,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       couponDiscount,
       mounted,
       toastActive,
+      isAuthenticated,
+      authChecked,
+      showToast,
       addItem,
       removeItem,
       updateQuantity,

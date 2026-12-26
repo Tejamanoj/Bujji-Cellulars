@@ -204,6 +204,7 @@ model Product {
   isFeatured         Boolean          @default(false)
   isTrending         Boolean          @default(false)
   isActive           Boolean          @default(true)
+  isDemo             Boolean          @default(false)
   categoryId         String
   category           Category         @relation(fields: [categoryId], references: [id])
   brandId            String

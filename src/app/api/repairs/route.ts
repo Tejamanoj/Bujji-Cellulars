@@ -42,10 +42,16 @@ export async function POST(req: Request) {
     }
 
     const session = await getSessionUser();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Please sign in to submit a repair booking." },
+        { status: 401 }
+      );
+    }
     const body = await req.json();
     const parsed = repairBookingSchema.parse(body);
 
-    const booking = await bookRepair(parsed, session?.userId);
+    const booking = await bookRepair(parsed, session.userId);
     return NextResponse.json({ booking }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

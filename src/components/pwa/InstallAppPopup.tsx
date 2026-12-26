@@ -21,6 +21,7 @@ export function InstallAppPopup() {
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [loginTipOpen, setLoginTipOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -57,23 +58,48 @@ export function InstallAppPopup() {
       setKeyboardOpen(window.innerHeight - window.visualViewport.height > 150);
     };
 
+    const handleLoginTipState = (e: Event) => {
+      const detail = (e as CustomEvent<{ visible?: boolean }>).detail;
+      setLoginTipOpen(Boolean(detail?.visible));
+    };
+
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     window.addEventListener("appinstalled", handleInstalled);
+    window.addEventListener("bujji:login-tip-state", handleLoginTipState);
     window.visualViewport?.addEventListener("resize", handleViewportResize);
 
-    // Show every time the website opens (short 600ms delay for smooth entrance)
-    const showTimer = window.setTimeout(() => {
-      if (iosDevice) {
-        setIsIos(true);
-      }
-      setVisible(true);
-    }, 600);
+    // Wait until splash screen completes so popup never overlaps opening animation
+    let showTimer: number | undefined;
+    const scheduleShow = () => {
+      if (showTimer !== undefined) return;
+      showTimer = window.setTimeout(() => {
+        if (iosDevice) {
+          setIsIos(true);
+        }
+        setVisible(true);
+      }, 600);
+    };
+
+    const splashDone = Boolean(
+      (window as Window & { __bcSplashDone?: boolean }).__bcSplashDone
+    );
+    const onSplashDone = () => scheduleShow();
+
+    if (splashDone || window.location.pathname.startsWith("/admin")) {
+      scheduleShow();
+    } else {
+      window.addEventListener("bujji:splash-done", onSplashDone, { once: true });
+      // Safety fallback in case splash never dispatches
+      window.setTimeout(scheduleShow, 3000);
+    }
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleInstalled);
+      window.removeEventListener("bujji:splash-done", onSplashDone);
+      window.removeEventListener("bujji:login-tip-state", handleLoginTipState);
       window.visualViewport?.removeEventListener("resize", handleViewportResize);
-      window.clearTimeout(showTimer);
+      if (showTimer !== undefined) window.clearTimeout(showTimer);
     };
   }, []);
 
@@ -81,6 +107,7 @@ export function InstallAppPopup() {
     !visible ||
     toastActive ||
     keyboardOpen ||
+    loginTipOpen ||
     pathname.startsWith("/admin") ||
     pathname.startsWith("/checkout") ||
     pathname === "/offline";

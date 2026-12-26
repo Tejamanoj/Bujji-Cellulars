@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { Menu, Search, ShieldCheck, ShoppingBag, User } from "lucide-react";
 import { useCart } from "@/components/cart/CartProvider";
+import { LoginOnboardingTooltip } from "@/components/navigation/LoginOnboardingTooltip";
 
 const SearchModal = dynamic(
   () => import("@/components/navigation/SearchModal").then((m) => m.SearchModal),
@@ -28,7 +29,7 @@ const NAV_LINKS = [
 export function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { totalItems, mounted } = useCart();
+  const { totalItems, mounted, isAuthenticated, authChecked } = useCart();
 
   return (
     <>
@@ -84,13 +85,26 @@ export function Navbar() {
               <span className="hidden md:inline">Search...</span>
             </button>
 
-            <Link
-              href="/account"
-              aria-label="Customer account"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111827] transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB] sm:h-10 sm:w-10"
-            >
-              <User className="h-4 w-4" />
-            </Link>
+            <div className="relative">
+              <Link
+                href="/account"
+                aria-label={isAuthenticated ? "Customer account" : "Login or register"}
+                className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-2.5 text-[#111827] transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB] sm:h-10 sm:px-3"
+              >
+                <User className="h-4 w-4 shrink-0" />
+                {authChecked && !isAuthenticated && (
+                  <span className="hidden text-xs font-semibold sm:inline">
+                    Login
+                  </span>
+                )}
+              </Link>
+              <Suspense fallback={null}>
+                <LoginOnboardingTooltip
+                  authChecked={authChecked}
+                  isAuthenticated={isAuthenticated}
+                />
+              </Suspense>
+            </div>
 
             <Link
               href="/admin/login"

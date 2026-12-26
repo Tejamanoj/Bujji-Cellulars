@@ -22,6 +22,7 @@ import { optimizeCloudinaryUrl } from "@/lib/utilities/cloudinary-url";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useCart } from "@/components/cart/CartProvider";
+import { savePendingCartAction } from "@/lib/security/safe-redirect";
 import { ProductCard } from "@/components/products/ProductCard";
 
 interface ProductDetailClientProps {
@@ -34,7 +35,7 @@ export function ProductDetailClient({
   related,
 }: ProductDetailClientProps) {
   const router = useRouter();
-  const { addItem } = useCart();
+  const { addItem, isAuthenticated, showNotice } = useCart();
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [selectedVariantId, setSelectedVariantId] = useState(
@@ -58,7 +59,7 @@ export function ProductDetailClient({
 
   const handleAddToCart = (redirectCheckout = false) => {
     if (!isAvailable) return;
-    addItem({
+    const item = {
       productId: product.id,
       variantId: selectedVariant?.id,
       variantLabel: selectedVariant?.name,
@@ -68,7 +69,15 @@ export function ProductDetailClient({
       unitPrice: activePrice,
       quantity,
       maxStock: effectiveStock,
-    });
+    };
+    if (!isAuthenticated) {
+      savePendingCartAction({ ...item, redirectCheckout });
+      showNotice("Please sign in to continue.");
+      const target = redirectCheckout ? "/checkout" : `/products/${product.slug}`;
+      router.push(`/account?next=${encodeURIComponent(target)}`);
+      return;
+    }
+    addItem(item);
     if (redirectCheckout) {
       router.push("/checkout");
     }

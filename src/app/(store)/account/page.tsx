@@ -4,6 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import styles from "./login.module.css";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCart } from "@/components/cart/CartProvider";
+import {
+  consumePendingCartAction,
+  getSafeInternalRedirect,
+} from "@/lib/security/safe-redirect";
 import {
   AlertCircle,
   LogOut,
@@ -30,6 +36,8 @@ interface AccountUser {
 }
 
 export default function AccountPage() {
+  const router = useRouter();
+  const { addItem, setIsAuthenticated } = useCart();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -195,13 +203,51 @@ export default function AccountPage() {
         return;
       }
       if (authTab === "register") {
+        try {
+          window.localStorage.setItem("bc_existing_customer", "1");
+        } catch {
+          // Ignore storage errors
+        }
+        setIsAuthenticated(true);
+        const pending = consumePendingCartAction();
+        if (pending) {
+          addItem(pending);
+          const nextParam = new URLSearchParams(window.location.search).get("next");
+          const target = pending.redirectCheckout
+            ? "/checkout"
+            : getSafeInternalRedirect(nextParam, `/products/${pending.slug}`);
+          router.replace(target);
+          return;
+        }
         await loadAccount();
         return;
       }
       const role = data.user?.role;
       if (role === "CUSTOMER") {
-        window.location.replace("/");
+        try {
+          window.localStorage.setItem("bc_existing_customer", "1");
+        } catch {
+          // Ignore storage errors
+        }
+        setIsAuthenticated(true);
+        const pending = consumePendingCartAction();
+        if (pending) {
+          addItem(pending);
+          const nextParam = new URLSearchParams(window.location.search).get("next");
+          const target = pending.redirectCheckout
+            ? "/checkout"
+            : getSafeInternalRedirect(nextParam, `/products/${pending.slug}`);
+          router.replace(target);
+          return;
+        }
+        const nextParam = new URLSearchParams(window.location.search).get("next");
+        router.replace(getSafeInternalRedirect(nextParam, "/"));
       } else if (role && ["ADMIN", "SHOP_OWNER", "SUPER_ADMIN"].includes(role)) {
+        try {
+          window.localStorage.setItem("bc_existing_customer", "1");
+        } catch {
+          // Ignore storage errors
+        }
         window.location.replace("/admin/dashboard");
       } else {
         setAuthError("Could not confirm your account. Please sign in again.");
@@ -218,6 +264,7 @@ export default function AccountPage() {
     setUser(null);
     setOrders([]);
     setRepairs([]);
+    setIsAuthenticated(false);
   };
 
   const handleRequestCancel = async (orderId: string) => {
