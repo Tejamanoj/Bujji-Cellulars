@@ -1,13 +1,15 @@
 import { requireStaff } from "@/lib/auth";
-import { AdminBackupAndStorageSettings } from "@/components/admin/AdminBackupAndStorageSettings";
-import { ShopOwnerForm } from "./ShopOwnerForm";
+import { SettingsAccess } from "./SettingsAccess";
 
-export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
+export default async function SettingsLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const staff = await requireStaff();
-  if (staff.role !== "SUPER_ADMIN") return children;
-  return <>
-    {children}
-    <ShopOwnerForm />
-    <AdminBackupAndStorageSettings />
-  </>;
+  return (
+    <SettingsAccess superAdmin={staff.role === "SUPER_ADMIN"}>
+      {children}
+    </SettingsAccess>
+  );
 }

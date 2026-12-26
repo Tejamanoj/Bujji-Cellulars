@@ -176,7 +176,7 @@ export async function Footer() {
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-[#E5E7EB] pt-6 text-xs text-[#64748B] sm:flex-row">
           <p>&copy; 2026 Bujji Cellulars. All rights reserved.</p>
-          <p>100% Genuine Products &bull; Official Brand Warranty &bull; Verified UPI Checkout</p>
+          <p>Mobile sales &amp; repairs</p>
         </div>
       </div>
     </footer>

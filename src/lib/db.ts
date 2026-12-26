@@ -23,7 +23,14 @@ if (process.env.NODE_ENV !== "production") {
  * - Caches unreachable status briefly (3s in production) so transient Neon
  *   wakeups recover immediately instead of failing subsequent requests.
  */
-export async function isDatabaseAvailable(): Promise<boolean> {
+let checking: Promise<boolean> | undefined;
+
+export function isDatabaseAvailable(): Promise<boolean> {
+  checking ??= checkConnection().finally(() => { checking = undefined; });
+  return checking;
+}
+
+async function checkConnection(): Promise<boolean> {
   if (!process.env.DATABASE_URL) {
     console.error("[db] DATABASE_URL environment variable is not configured.");
     return false;

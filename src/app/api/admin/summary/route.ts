@@ -1,3 +1,4 @@
+import { catalogFilter, demoCustomer, demoOrder, demoRepair } from "@/lib/data/demo-records";
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
@@ -22,10 +23,10 @@ export async function GET() {
     const todayIst = formatIstDateKey(new Date());
     const { start, end } = getIstDayBoundsUtc(todayIst);
 
-    const [orders, quickSales, repairPayments, pendingPaymentsCount] =
+    const [orders, quickSales, repairPayments, pendingPaymentsCount, lowStockProducts, pendingOrders, pendingRepairs, totalCustomers] =
       await Promise.all([
         prisma.order.findMany({
-          where: { OR: [
+          where: { NOT: demoOrder, OR: [
             { createdAt: { gte: start, lte: end } },
             { payment: { verifiedAt: { gte: start, lte: end } } },
             { payment: { refundedAt: { gte: start, lte: end } } },
@@ -64,8 +65,15 @@ export async function GET() {
             select: { amount: true, method: true, kind: true },
           }),
         prisma.payment.count({
-          where: { status: "PENDING_VERIFICATION" },
+          where: { order: { NOT: demoOrder }, status: "PENDING_VERIFICATION" },
         }),
+        prisma.inventory.count({
+          where: { stockQuantity: { lte: prisma.inventory.fields.lowStockThreshold },
+            product: { isActive: true, ...catalogFilter } },
+        }),
+        prisma.order.count({ where: { NOT: demoOrder, status: { in: ["PENDING_PAYMENT", "CONFIRMED", "PROCESSING", "PACKED"] } } }),
+        prisma.repairBooking.count({ where: { NOT: demoRepair, status: { notIn: ["COMPLETED", "CANCELLED"] } } }),
+        prisma.user.count({ where: { NOT: demoCustomer, role: { name: "CUSTOMER" } } }),
       ]);
 
     let onlineSales = 0;
@@ -139,6 +147,7 @@ export async function GET() {
     return NextResponse.json(
       {
         dateIst: todayIst,
+        lowStockProducts, pendingOrders, pendingRepairs, totalCustomers,
         onlineSales: Number(onlineSales.toFixed(2)),
         shopSales: Number(shopSales.toFixed(2)),
         repairCollections: Number(repairCollections.toFixed(2)),

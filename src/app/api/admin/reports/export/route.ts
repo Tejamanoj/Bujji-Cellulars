@@ -1,3 +1,4 @@
+import { catalogFilter, demoOrder, demoRepair } from "@/lib/data/demo-records";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
@@ -71,7 +72,7 @@ export async function POST(req: Request) {
     const type: ExportDatasetType = parsed.type;
     if (type === "orders") {
       const orders = await prisma.order.findMany({
-        where: { createdAt: { gte: range.start, lte: range.end } },
+        where: { NOT: demoOrder, createdAt: { gte: range.start, lte: range.end } },
         select: {
           orderNumber: true,
           customerName: true,
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
         }));
     } else if (type === "repairs") {
       const repairs = await prisma.repairBooking.findMany({
-        where: { createdAt: { gte: range.start, lte: range.end } },
+        where: { NOT: demoRepair, createdAt: { gte: range.start, lte: range.end } },
         select: {
           referenceNumber: true,
           customerName: true,
@@ -133,7 +134,7 @@ export async function POST(req: Request) {
         }));
     } else if (type === "inventory") {
       const items = await prisma.product.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...catalogFilter },
         select: {
           name: true,
           model: true,
@@ -165,6 +166,7 @@ export async function POST(req: Request) {
     } else if (type === "payments" || type === "refunds") {
       const payments = await prisma.payment.findMany({
         where: {
+          order: { NOT: demoOrder },
           createdAt: { gte: range.start, lte: range.end },
           ...(type === "refunds"
             ? { status: { in: ["REFUND_REQUIRED", "REFUNDED"] } }

@@ -6,6 +6,9 @@ import { POST as sell } from "../src/app/api/admin/quick-sales/route";
 import { POST as pay } from "../src/app/api/admin/repairs/[id]/payments/route";
 import { generateBusinessReport } from "../src/lib/reports/business-reports";
 import { createProductAdmin, getProductBySlug, listProducts } from "../src/lib/data/store-service";
+import { demoProducts } from "../src/lib/data/demo-products";
+import { GET as catalog } from "../src/app/api/products/route";
+import { GET as summary } from "../src/app/api/admin/summary/route";
 import headers from "next/headers";
 
 async function run() {
@@ -28,6 +31,19 @@ async function run() {
     brand: { create: { name: "Test", slug: "test" } },
     inventory: { create: { stockQuantity: 10, reservedQuantity: 2 } },
   } });
+  const base = {
+    categoryId: product.categoryId, brandId: product.brandId, description: "Testing catalog", specifications: {},
+    sellingPrice: 100, warrantyInfo: "None",
+  };
+  await prisma.product.createMany({ data: demoProducts.map(row => ({ ...base, ...row })) });
+  const real = await prisma.product.create({ data: { ...base, ...demoProducts[0], slug: "real-phone" } });
+  assert.equal(await getProductBySlug(demoProducts[0].slug), null);
+  assert.equal((await getProductBySlug(real.slug))?.rating, 0);
+  assert.equal((await listProducts({ includeInactive: true })).length, 2);
+  const cards = await (await catalog(new Request("http://localhost/api/products?view=cards"))).json();
+  assert.equal(cards.total, 2);
+  assert.ok(cards.items.every((item: object) => !("purchasePrice" in item) && !("reviews" in item)));
+  assert.equal(await prisma.product.count(), demoProducts.length + 2);
   const draft = await createProductAdmin({
     name: "Draft", model: "Example", brand: "Test", categorySlug: "test",
     description: "Test product", sellingPrice: 200, purchasePrice: 90, isActive: false,
@@ -68,6 +84,10 @@ async function run() {
   const { kpis } = await generateBusinessReport("today");
   assert.equal(kpis.shopCollections, 200);
   assert.equal(kpis.repairRevenueCollected, 100);
+  const dashboard = await (await summary()).json();
+  assert.equal(dashboard.shopSales, 200);
+  assert.equal(dashboard.pendingRepairs, 1);
+  assert.equal(dashboard.lowStockProducts, 0);
   await prisma.adminSession.delete({ where: { jti } });
   assert.equal((await sale()).status, 401);
   console.log("ISOLATED_BILLING_PASSED");

@@ -1,3 +1,4 @@
+import { catalogFilter, demoCustomer, demoOrder, demoRepair, isDemoOffer, isDemoProduct } from "./demo-records";
 import crypto from "crypto";
 import {
   FulfillmentType,
@@ -259,7 +260,7 @@ function mapPrismaProduct(p: {
             p.reviews.reduce((sum, r) => sum + r.rating, 0) / p.reviews.length
           ).toFixed(1)
         )
-      : 4.8;
+      : 0;
 
   return {
     id: p.id,
@@ -441,7 +442,7 @@ export async function listProducts(filters?: {
       let loaded: ProductRecord[];
       if (await isDatabaseAvailable()) {
         const rows = await prisma.product.findMany({
-          where: { isActive: true },
+          where: { isActive: true, ...catalogFilter },
           select: {
             id: true,
             name: true,
@@ -475,7 +476,7 @@ export async function listProducts(filters?: {
               },
             },
             inventory: {
-              select: { stockQuantity: true, lowStockThreshold: true },
+              select: { stockQuantity: true, reservedQuantity: true, lowStockThreshold: true },
             },
             reviews: {
               orderBy: { createdAt: "desc" },
@@ -492,10 +493,14 @@ export async function listProducts(filters?: {
           },
           orderBy: { createdAt: "desc" },
         });
-        loaded = rows.map(mapPrismaProduct);
+        loaded = rows.map(row => {
+          const product = mapPrismaProduct(row);
+          product.stockQuantity = Math.max(0, product.stockQuantity - (row.inventory?.reservedQuantity ?? 0));
+          return product;
+        });
       } else {
         const db = await readLocalStore();
-        loaded = db.products.filter((p) => p.isActive);
+        loaded = db.products.filter((p) => p.isActive && !isDemoProduct(p));
       }
       cachedProducts = { data: loaded, ts: performance.now() };
       return loaded;
@@ -505,7 +510,7 @@ export async function listProducts(filters?: {
     list = await pendingProductsPromise;
   } else if (await isDatabaseAvailable()) {
     const rows = await prisma.product.findMany({
-      where: {},
+      where: catalogFilter,
       include: {
         brand: { select: { name: true, slug: true } },
         category: { select: { name: true, slug: true } },
@@ -547,7 +552,7 @@ export async function listProducts(filters?: {
     list = rows.map(mapPrismaProduct);
   } else {
     const db = await readLocalStore();
-    list = db.products;
+    list = db.products.filter(p => !isDemoProduct(p));
   }
 
   if (filters?.search) {
@@ -581,7 +586,7 @@ export async function listProducts(filters?: {
   }
 
   if (filters?.inStockOnly) {
-    list = list.filter((p) => p.stockQuantity > 0);
+    list = list.filter(p => p.stockQuantity > 0 && (!p.variants.length || p.variants.some(v => v.stockQuantity > 0)));
   }
 
   switch (filters?.sort) {
@@ -608,24 +613,7 @@ export async function listProducts(filters?: {
 export async function getProductBySlug(slug: string): Promise<ProductRecord | null> {
   const all = await listProducts();
   const cachedMatch = all.find((p) => p.slug === slug);
-  if (cachedMatch) return cachedMatch;
-
-  if (await isDatabaseAvailable()) {
-    const row = await prisma.product.findUnique({
-      where: { slug, isActive: true },
-      include: {
-        brand: true,
-        category: true,
-        images: { orderBy: { sortOrder: "asc" } },
-        variants: { where: { isActive: true } },
-        inventory: true,
-        reviews: { orderBy: { createdAt: "desc" } },
-      },
-    });
-    return row ? mapPrismaProduct(row) : null;
-  }
-
-  return null;
+  return cachedMatch ?? null;
 }
 
 export async function getCouponByCode(code: string): Promise<CouponRecord | null> {
@@ -634,7 +622,7 @@ export async function getCouponByCode(code: string): Promise<CouponRecord | null
 
   if (await isDatabaseAvailable()) {
     const c = await prisma.coupon.findUnique({ where: { code: normalized } });
-    if (!c || !c.isActive) return null;
+    if (!c || !c.isActive || isDemoOffer(c)) return null;
     if (c.expiresAt && c.expiresAt.getTime() < Date.now()) return null;
     return {
       id: c.id,
@@ -649,7 +637,7 @@ export async function getCouponByCode(code: string): Promise<CouponRecord | null
   }
 
   const db = await readLocalStore();
-  return db.coupons.find((c) => c.code === normalized && c.isActive) ?? null;
+  return db.coupons.find((c) => c.code === normalized && c.isActive && !isDemoOffer(c)) ?? null;
 }
 
 export async function authenticateUser(email: string, password: string) {
@@ -1099,7 +1087,7 @@ export async function placeOrderTransaction(
             where: { id: item.productId },
             include: { inventory: true, variants: true },
           });
-          if (!prod || !prod.isActive) {
+          if (!prod || !prod.isActive || isDemoProduct(prod)) {
             throw new Error("One or more selected products are unavailable.");
           }
           const availableStock =
@@ -1148,7 +1136,7 @@ export async function placeOrderTransaction(
         const coupon = await tx.coupon.findUnique({
           where: { code: input.couponCode.trim().toUpperCase() },
         });
-        if (coupon && coupon.isActive && subtotal >= Number(coupon.minOrderValue.toString())) {
+        if (coupon && !isDemoOffer(coupon) && coupon.isActive && subtotal >= Number(coupon.minOrderValue.toString())) {
           couponId = coupon.id;
           couponCodeUsed = coupon.code;
           if (coupon.discountType === "PERCENT") {
@@ -1375,7 +1363,7 @@ export async function placeOrderTransaction(
           totalPrice,
         });
       } else if (item.productId) {
-        const prod = db.products.find((p) => p.id === item.productId && p.isActive);
+        const prod = db.products.find((p) => p.id === item.productId && p.isActive && !isDemoProduct(p));
         if (!prod) throw new Error("Product unavailable.");
         if (prod.stockQuantity < item.quantity) {
           throw new Error(`Insufficient stock for ${prod.name}. Only ${prod.stockQuantity} left.`);
@@ -1409,7 +1397,7 @@ export async function placeOrderTransaction(
       const cpn = db.coupons.find(
         (c) => c.code === input.couponCode?.trim().toUpperCase() && c.isActive
       );
-      if (cpn && subtotal >= cpn.minOrderValue) {
+      if (cpn && !isDemoOffer(cpn) && subtotal >= cpn.minOrderValue) {
         couponCodeUsed = cpn.code;
         if (cpn.discountType === "PERCENT") {
           const raw = (subtotal * cpn.discountValue) / 100;
@@ -3002,7 +2990,7 @@ export async function createProductAdmin(
         },
       ],
       reviews: [],
-      rating: 4.8,
+      rating: 0,
     };
     db.products.unshift(product);
     db.inventoryTransactions.unshift({
@@ -3089,11 +3077,13 @@ export async function getAdminFullState(): Promise<{
         listProducts({ includeInactive: true }),
         getCategories(),
         prisma.order.findMany({
+          where: { NOT: demoOrder },
           include: { items: true, payment: true, coupon: { select: { code: true } } },
           orderBy: { createdAt: "desc" },
           take: 200,
         }),
         prisma.repairBooking.findMany({
+          where: { NOT: demoRepair },
           include: { statusHistory: { orderBy: { createdAt: "asc" } } },
           orderBy: { createdAt: "desc" },
           take: 200,
@@ -3104,6 +3094,7 @@ export async function getAdminFullState(): Promise<{
           take: 100,
         }),
         prisma.user.findMany({
+          where: { NOT: demoCustomer },
           select: {
             id: true,
             email: true,
@@ -3117,12 +3108,13 @@ export async function getAdminFullState(): Promise<{
           take: 300,
         }),
         prisma.inventoryTransaction.findMany({
-          include: { inventory: { include: { product: true } } },
+          where: { inventory: { product: catalogFilter } },
+          include: { inventory: { include: { product: { select: { name: true, id: true } } } } },
           orderBy: { createdAt: "desc" },
           take: 50,
         }),
         prisma.auditLog.findMany({
-          include: { actor: true },
+          include: { actor: { select: { email: true } } },
           orderBy: { createdAt: "desc" },
           take: 40,
         }),

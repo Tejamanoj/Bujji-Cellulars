@@ -5,7 +5,7 @@ import { ScrollReveal } from "@/components/ui/MotionPrimitives";
 
 const REPAIR_SERVICES = [
   "Display & Glass Replacement",
-  "Original Battery Replacement",
+  "Battery Replacement",
   "Charging Port & Mic Repair",
   "Water Damage & Motherboard Care",
 ];
@@ -23,9 +23,7 @@ export function RepairServiceBanner() {
                 <span className="text-[#2563EB]">Repaired Today.</span>
               </h2>
               <p className="max-w-2xl text-base leading-relaxed text-[#64748B]">
-                Book a repair online in under 60 seconds. Get upfront
-                diagnosis estimates, live repair tracking from bench to pickup,
-                and genuine-grade replacement parts with service warranty.
+                Describe the issue and track updates in your account.
               </p>
 
               <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">

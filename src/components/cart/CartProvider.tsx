@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { demoProducts } from "@/lib/data/demo-products";
 import { CheckCircle2 } from "lucide-react";
 
 export interface CartLineItem {
@@ -61,7 +62,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
             couponCode?: string;
             couponDiscount?: number;
           };
-          if (Array.isArray(parsed.items)) setItems(parsed.items);
+          if (Array.isArray(parsed.items)) {
+            const items = parsed.items.filter(item => !demoProducts.some(p => p.slug === item.slug && p.name === item.name));
+            setItems(items);
+            if (items.length !== parsed.items.length) { parsed.couponCode = ""; parsed.couponDiscount = 0; }
+          }
           if (typeof parsed.couponCode === "string")
             setCouponCode(parsed.couponCode);
           if (typeof parsed.couponDiscount === "number")
@@ -106,10 +111,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
         const existing = prev.find((i) => i.key === key);
         if (existing) {
           const nextQty = Math.min(
-            existing.maxStock,
+            incoming.maxStock,
             existing.quantity + incoming.quantity
           );
-          return prev.map((i) => (i.key === key ? { ...i, quantity: nextQty } : i));
+          return prev.map((i) => (i.key === key ? { ...i, ...incoming, key, quantity: nextQty } : i));
         }
         return [...prev, { ...incoming, key }];
       });

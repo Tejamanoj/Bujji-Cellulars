@@ -10,6 +10,7 @@ export interface ProductSummary {
   image: string;
   badge?: string;
   inStock: boolean;
+  quickAddLimit?: number;
   rating: number;
   specs: string[];
   colors?: string[];

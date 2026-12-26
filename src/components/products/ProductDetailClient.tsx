@@ -16,7 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { ProductRecord } from "@/types/domain";
-import type { ProductSummary } from "@/types/store";
+import { toSummary } from "@/lib/data/product-summary";
 import { formatINR } from "@/lib/utilities/cn";
 import { optimizeCloudinaryUrl } from "@/lib/utilities/cloudinary-url";
 import { Badge } from "@/components/ui/Badge";
@@ -29,23 +29,6 @@ interface ProductDetailClientProps {
   related: ProductRecord[];
 }
 
-function toSummary(p: ProductRecord): ProductSummary {
-  return {
-    id: p.id,
-    slug: p.slug,
-    name: p.name,
-    brand: p.brand,
-    category: p.category,
-    categorySlug: p.categorySlug,
-    price: p.sellingPrice,
-    originalPrice: p.originalPrice ?? undefined,
-    image: p.images[0]?.url || "/images/hero-smartphone.jpg",
-    inStock: p.stockQuantity > 0,
-    rating: p.rating,
-    specs: Object.values(p.specifications).slice(0, 3),
-  };
-}
-
 export function ProductDetailClient({
   product,
   related,
@@ -55,7 +38,7 @@ export function ProductDetailClient({
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [selectedVariantId, setSelectedVariantId] = useState(
-    product.variants[0]?.id || ""
+    product.variants.find(v => v.stockQuantity > 0)?.id ?? product.variants[0]?.id ?? ""
   );
   const [quantity, setQuantity] = useState(1);
 
@@ -166,15 +149,15 @@ export function ProductDetailClient({
               {product.name}
             </h1>
 
-            <div className="mt-2 flex items-center gap-2 text-sm">
+{product.rating > 0 && (            <div className="mt-2 flex items-center gap-2 text-sm">
               <span className="inline-flex items-center gap-1 font-semibold text-[#111827]">
                 <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
                 {product.rating.toFixed(1)}
               </span>
               <span className="text-[#64748B]">
-                ({product.reviews.length} verified reviews)
+                ({product.reviews.length} reviews)
               </span>
-            </div>
+            </div>)}
           </div>
 
           {/* Pricing */}
@@ -193,8 +176,7 @@ export function ProductDetailClient({
               )}
             </div>
             <p className="mt-1 text-xs text-[#64748B]">
-              Inclusive of all GST taxes &bull; Verified UPI checkout &amp; Store
-              Pickup available
+              Delivery options are shown at checkout.
             </p>
           </div>
 
@@ -214,6 +196,7 @@ export function ProductDetailClient({
                   return (
                     <button
                       key={variant.id}
+                      aria-pressed={selected}
                       type="button"
                       onClick={() => {
                         setSelectedVariantId(variant.id);
@@ -256,8 +239,8 @@ export function ProductDetailClient({
           )}
 
           {/* Quantity & Actions */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <div className="flex h-12 items-center rounded-xl border border-[#E5E7EB] bg-white">
+          <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-3 pt-1">
+            <div className="col-span-full flex h-12 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white">
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
@@ -312,7 +295,7 @@ export function ProductDetailClient({
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB]" />
               <div>
                 <p className="text-xs font-semibold text-[#111827]">
-                  Official Warranty
+                  Warranty
                 </p>
                 <p className="text-xs text-[#64748B]">{product.warrantyInfo}</p>
               </div>
@@ -324,7 +307,7 @@ export function ProductDetailClient({
                   Delivery &amp; Pickup
                 </p>
                 <p className="text-xs text-[#64748B]">
-                  Free home delivery above ₹2,000 or instant store pickup
+                  Choose delivery or store pickup at checkout.
                 </p>
               </div>
             </div>
@@ -361,8 +344,7 @@ export function ProductDetailClient({
           </h2>
           {product.reviews.length === 0 ? (
             <p className="mt-4 text-sm text-[#64748B]">
-              Be the first verified buyer to review {product.name}. All products
-              carry official brand warranty and GST invoicing.
+              No reviews yet.
             </p>
           ) : (
             <div className="mt-4 space-y-4">
@@ -404,7 +386,7 @@ export function ProductDetailClient({
           <h2 className="text-2xl font-bold tracking-tight text-[#111827]">
             Related Products
           </h2>
-          <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
             {related.map((item) => (
               <ProductCard key={item.id} product={toSummary(item)} />
             ))}

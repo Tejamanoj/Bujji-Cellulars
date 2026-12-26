@@ -50,7 +50,7 @@ export default function AdminProductsPage() {
   const [purchasePrice, setPurchasePrice] = useState("");
   const [originalPrice, setOriginalPrice] = useState("");
   const [stockQuantity, setStockQuantity] = useState("5");
-  const [warrantyInfo, setWarrantyInfo] = useState("1 Year Official Brand Warranty");
+  const [warrantyInfo, setWarrantyInfo] = useState("");
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("/images/hero-smartphone.jpg");
   const [extraImages, setExtraImages] = useState<string[]>([]);
@@ -245,10 +245,10 @@ export default function AdminProductsPage() {
           sellingPrice: Number(sellingPrice),
           originalPrice: originalPrice ? Number(originalPrice) : null,
           stockQuantity: Number(stockQuantity),
-          warrantyInfo: warrantyInfo.trim() || "1 Year Brand Warranty",
+          warrantyInfo: warrantyInfo.trim() || "Ask the shop for warranty details",
           description:
             description.trim() ||
-            `${brand.trim()} ${name.trim()} available at Bujji Cellulars with official warranty.`,
+            `${brand.trim()} ${name.trim()} at Bujji Cellulars.`,
           imageUrl,
           specifications: specs,
           extraImages,

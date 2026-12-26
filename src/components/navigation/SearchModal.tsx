@@ -1,15 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Search, Smartphone, Wrench, X } from "lucide-react";
-import {
-  BEST_SELLING_ACCESSORIES,
-  FEATURED_APPLIANCES,
-  STORE_CATEGORIES,
-  TRENDING_SMARTPHONES,
-} from "@/lib/data/homepage";
+import type { ProductSummary } from "@/types/store";
+import type { CategoryRecord } from "@/types/domain";
 import { formatINR } from "@/lib/utilities/cn";
 import { EASE_SMOOTH } from "@/components/ui/MotionPrimitives";
 
@@ -17,12 +13,6 @@ interface SearchModalProps {
   open: boolean;
   onClose: () => void;
 }
-
-const ALL_SEARCH_PRODUCTS = [
-  ...TRENDING_SMARTPHONES,
-  ...BEST_SELLING_ACCESSORIES,
-  ...FEATURED_APPLIANCES,
-];
 
 export function SearchModal({ open, onClose }: SearchModalProps) {
   const [query, setQuery] = useState("");
@@ -36,24 +26,31 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, onClose]);
 
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return ALL_SEARCH_PRODUCTS.slice(0, 5);
-    return ALL_SEARCH_PRODUCTS.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.brand.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-    );
-  }, [query]);
+  const [catalog, setCatalog] = useState<{
+    term: string; items: ProductSummary[]; categories: CategoryRecord[]; failed?: boolean;
+  } | null>(null);
+  const term = query.trim();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ view: "cards", limit: "5", search: term });
+        const res = await fetch(`/api/products?${params}`, { signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const { items, categories } = await res.json();
+        if (!controller.signal.aborted) setCatalog({ term, items, categories });
+      } catch {
+        if (!controller.signal.aborted) setCatalog({ term, items: [], categories: [], failed: true });
+      }
+    }, term ? 150 : 0);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [open, term]);
 
-  const matchedCategories = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return STORE_CATEGORIES.slice(0, 4);
-    return STORE_CATEGORIES.filter((c) =>
-      c.name.toLowerCase().includes(q)
-    ).slice(0, 4);
-  }, [query]);
+  const current = catalog?.term === term ? catalog : null;
+  const results = current?.items ?? [];
+  const matchedCategories = (current?.categories ?? []).filter(c =>
+    c.name.toLowerCase().includes(term.toLowerCase())).slice(0, 4);
 
   return (
     <AnimatePresence>
@@ -104,7 +101,7 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
                     {matchedCategories.map((cat) => (
                       <Link
                         key={cat.slug}
-                        href={`/shop?category=${cat.slug}`}
+                        href={`/shop?category=${encodeURIComponent(cat.slug)}`}
                         onClick={onClose}
                         className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F4F6FA] px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB]"
                       >
@@ -117,11 +114,11 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
 
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-                  {query ? "Matching Products" : "Popular Products"}
+                  {query ? "Matching Products" : "Products"}
                 </p>
                 {results.length === 0 ? (
                   <p className="rounded-xl bg-[#F4F6FA] p-4 text-sm text-[#64748B]">
-                    No matching products found for &ldquo;{query}&rdquo;. Try searching for iPhone, Samsung, Sony, or Inverter.
+                    {!current ? "Searching…" : current.failed ? "Could not load products. Please retry." : term ? "No matching products." : "New products coming soon."}
                   </p>
                 ) : (
                   <div className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB]">

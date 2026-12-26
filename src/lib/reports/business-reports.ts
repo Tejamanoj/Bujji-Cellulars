@@ -1,3 +1,4 @@
+import { catalogFilter, demoOrder, demoRepair } from "@/lib/data/demo-records";
 import { prisma } from "@/lib/db";
 
 export type ReportPreset = "today" | "week" | "month" | "year" | "custom";
@@ -148,7 +149,7 @@ export async function generateBusinessReport(
   const window = { gte: earliestStart, lte: latestEnd };
   const [orders, repairs, sales, payments, lowStockInventories] = await Promise.all([
     prisma.order.findMany({
-      where: { OR: [{ createdAt: window }, { payment: { verifiedAt: window } }, { payment: { refundedAt: window } }] },
+      where: { NOT: demoOrder, OR: [{ createdAt: window }, { payment: { verifiedAt: window } }, { payment: { refundedAt: window } }] },
       select: {
         id: true,
         status: true,
@@ -170,7 +171,7 @@ export async function generateBusinessReport(
       orderBy: { createdAt: "asc" },
     }),
     prisma.repairBooking.findMany({
-      where: { updatedAt: { gte: earliestStart, lte: latestEnd } },
+      where: { NOT: demoRepair, updatedAt: { gte: earliestStart, lte: latestEnd } },
       select: {
         id: true,
         status: true,
@@ -190,6 +191,7 @@ export async function generateBusinessReport(
       select: { amount: true, kind: true, createdAt: true },
     }),
     prisma.inventory.findMany({
+      where: { product: catalogFilter },
       select: {
         stockQuantity: true,
         lowStockThreshold: true,

@@ -1,3 +1,4 @@
+import { catalogFilter } from "@/lib/data/demo-records";
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -140,7 +141,7 @@ export async function POST(req: Request) {
 
       for (const item of parsed.items) {
         const product = await tx.product.findUnique({
-          where: { id: item.productId },
+          where: { id: item.productId, isActive: true, ...catalogFilter },
           select: { id: true, name: true, purchasePrice: true },
         });
         if (!product) {

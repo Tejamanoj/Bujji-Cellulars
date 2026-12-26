@@ -116,6 +116,7 @@ export function InstallAppPopup() {
     <AnimatePresence>
       {!hidePopup && (
         <motion.aside
+          data-install-prompt=""
           role="dialog"
           aria-label="Install Bujji Cellulars"
           initial={{ opacity: 0, y: 20 }}

@@ -1,3 +1,4 @@
+import { toSummary } from "@/lib/data/product-summary";
 import { NextResponse } from "next/server";
 import { getCategories, listProducts } from "@/lib/data/store-service";
 import { handleApiError } from "@/lib/api-helpers";
@@ -40,11 +41,13 @@ export async function GET(req: Request) {
 
     return NextResponse.json(
       {
-        items,
+        items: searchParams.get("view") === "cards" ? items.map(toSummary) : items,
         total,
         page,
         totalPages,
-        categories,
+        categories: searchParams.get("view") === "cards"
+          ? categories.filter(c => allActiveProducts.some(p => p.categorySlug === c.slug))
+          : categories,
         brands,
       },
       {

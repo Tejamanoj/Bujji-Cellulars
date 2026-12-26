@@ -27,8 +27,7 @@ export async function StoreInfoSection() {
                 Visit Bujji Cellulars In-Store or Shop Online
               </h2>
               <p className="text-sm leading-relaxed text-[#64748B]">
-                Prefer hands-on demos or instant store pickup? Drop by our
-                flagship showroom or order online with verified UPI checkout.
+                Contact the shop for product availability and repair enquiries.
               </p>
               <div className="pt-2">
                 <ButtonLink href="/shop" variant="primary" size="md">
@@ -54,9 +53,7 @@ export async function StoreInfoSection() {
                   Opening Hours
                 </h3>
                 <p className="mt-1 text-sm text-[#64748B]">
-                  Mon – Sun: 10:00 AM – 9:30 PM
-                  <br />
-                  Open all 7 days
+                  Call before visiting to confirm opening hours.
                 </p>
               </div>
 
@@ -75,11 +72,10 @@ export async function StoreInfoSection() {
               <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5">
                 <ShieldCheck className="h-5 w-5 text-[#2563EB]" />
                 <h3 className="mt-3 text-sm font-semibold text-[#111827]">
-                  Authorized Assurance
+                  Product support
                 </h3>
                 <p className="mt-1 text-sm text-[#64748B]">
-                  GST-invoiced billing, sealed-box units &amp; official brand
-                  warranty.
+                  Ask about warranty terms for your model.
                 </p>
               </div>
             </div>

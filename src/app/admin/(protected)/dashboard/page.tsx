@@ -12,10 +12,14 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
-import { useAdminState } from "@/components/admin/useAdminState";
+import { useRouter } from "next/navigation";
 import { formatINR } from "@/lib/utilities/cn";
 
 interface DailySummary {
+  lowStockProducts: number;
+  totalCustomers: number;
+  pendingRepairs: number;
+  pendingOrders: number;
   onlineSales: number;
   shopSales: number;
   repairCollections: number;
@@ -29,42 +33,25 @@ interface DailySummary {
 }
 
 export default function AdminDashboardPage() {
-  const { data, loading, error } = useAdminState();
+  const router = useRouter();
   const [summary, setSummary] = useState<DailySummary | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    fetch("/api/admin/summary", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: DailySummary | null) => {
-        if (body) setSummary(body);
+    const controller = new AbortController();
+    fetch("/api/admin/summary", { cache: "no-store", signal: controller.signal })
+      .then(async res => {
+        if (res.status === 401 || res.status === 403) {
+          router.replace("/admin/login");
+          return;
+        }
+        if (!res.ok) throw new Error();
+        const body = await res.json();
+        if (!controller.signal.aborted) setSummary(body);
       })
-      .catch(() => {});
-  }, []);
-
-  if (loading) {
-    return (
-      <div className="space-y-5">
-        <div className="h-9 w-56 animate-pulse rounded-xl bg-white" />
-        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-28 animate-pulse rounded-2xl bg-white" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !data) {
-    return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        {error || "Unable to load shop dashboard."}
-      </div>
-    );
-  }
-
-  const pendingPayments =
-    summary?.pendingPaymentsCount ??
-    data.orders.filter((o) => o.payment?.status === "PENDING_VERIFICATION").length;
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [router]);
 
   const cards = [
     {
@@ -83,35 +70,35 @@ export default function AdminDashboardPage() {
     },
     {
       label: "Update Stock",
-      sub: `${data.kpis.lowStockProducts} low stock`,
+      sub: `${summary?.lowStockProducts ?? "…"} low stock`,
       href: "/admin/inventory",
       icon: Boxes,
       primary: false,
     },
     {
       label: "New Orders",
-      sub: `${data.kpis.pendingOrders} pending`,
+      sub: `${summary?.pendingOrders ?? "…"} pending`,
       href: "/admin/orders",
       icon: ShoppingCart,
       primary: false,
     },
     {
       label: "Check Payment",
-      sub: `${pendingPayments} to check`,
+      sub: `${summary?.pendingPaymentsCount ?? "…"} to check`,
       href: "/admin/orders",
       icon: ShieldCheck,
       primary: false,
     },
     {
       label: "Add Repair",
-      sub: `${data.kpis.pendingRepairs} active repairs`,
+      sub: `${summary?.pendingRepairs ?? "…"} active repairs`,
       href: "/admin/repairs",
       icon: Wrench,
       primary: false,
     },
     {
       label: "Customers",
-      sub: `${data.kpis.totalCustomers} saved`,
+      sub: `${summary?.totalCustomers ?? "…"} saved`,
       href: "/admin/customers",
       icon: Users,
       primary: false,
@@ -181,57 +168,63 @@ export default function AdminDashboardPage() {
           </Link>
         </div>
 
+        {!summary ? (
+          <p role="status" className="text-sm text-slate-600">
+            {failed ? "Summary unavailable. Refresh to retry." : "Loading today’s totals…"}
+          </p>
+        ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-2xl bg-[#EFF6FF] p-3.5">
             <p className="text-xs font-medium text-[#2563EB]">Total Collected</p>
             <p className="mt-1 text-xl font-bold text-[#111827]">
-              {formatINR(summary?.totalCollections ?? 0)}
+              {formatINR(summary.totalCollections)}
             </p>
           </div>
           <div className="rounded-2xl bg-[#F4F6FA] p-3.5">
             <p className="text-xs text-[#64748B]">Online Sales</p>
             <p className="mt-1 text-lg font-bold text-[#111827]">
-              {formatINR(summary?.onlineSales ?? 0)}
+              {formatINR(summary.onlineSales)}
             </p>
           </div>
           <div className="rounded-2xl bg-[#F4F6FA] p-3.5">
             <p className="text-xs text-[#64748B]">Shop Sales</p>
             <p className="mt-1 text-lg font-bold text-[#111827]">
-              {formatINR(summary?.shopSales ?? 0)}
+              {formatINR(summary.shopSales)}
             </p>
           </div>
           <div className="rounded-2xl bg-emerald-50 p-3.5">
             <p className="text-xs text-emerald-700">Repair Payments</p>
             <p className="mt-1 text-lg font-bold text-emerald-800">
-              {formatINR(summary?.repairCollections ?? 0)}
+              {formatINR(summary.repairCollections)}
             </p>
           </div>
           <div className="rounded-2xl border border-[#E5E7EB] p-3">
             <p className="text-xs text-[#64748B]">Cash Received</p>
             <p className="mt-0.5 text-base font-bold text-[#111827]">
-              {formatINR(summary?.cashReceived ?? 0)}
+              {formatINR(summary.cashReceived)}
             </p>
           </div>
           <div className="rounded-2xl border border-[#E5E7EB] p-3">
             <p className="text-xs text-[#64748B]">UPI Received</p>
             <p className="mt-0.5 text-base font-bold text-[#111827]">
-              {formatINR(summary?.upiReceived ?? 0)}
+              {formatINR(summary.upiReceived)}
             </p>
           </div>
           <div className="rounded-2xl border border-[#E5E7EB] p-3">
             <p className="text-xs text-[#64748B]">Card at Store</p>
             <p className="mt-0.5 text-base font-bold text-[#111827]">
-              {formatINR(summary?.cardReceived ?? 0)}
+              {formatINR(summary.cardReceived)}
             </p>
           </div>
           <div className="rounded-2xl border border-[#E5E7EB] p-3">
             <p className="text-xs text-[#64748B]">Refunds Today</p>
             <p className="mt-0.5 text-base font-bold text-red-600">
-              {formatINR(summary?.refunds ?? 0)}
+              {formatINR(summary.refunds)}
             </p>
           </div>
         </div>
 
+        )}
         {summary && summary.estimatedGrossProfit !== null && (
           <p className="text-xs text-[#64748B]">
             Estimated gross profit (items with buying price set):{" "}

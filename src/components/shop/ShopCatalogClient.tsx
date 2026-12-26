@@ -3,31 +3,10 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, SlidersHorizontal, X } from "lucide-react";
-import type { CategoryRecord, ProductRecord } from "@/types/domain";
+import type { CategoryRecord } from "@/types/domain";
 import type { ProductSummary } from "@/types/store";
 import { ProductCard } from "@/components/products/ProductCard";
 import { Button } from "@/components/ui/Button";
-
-function toSummary(p: ProductRecord): ProductSummary {
-  return {
-    id: p.id,
-    slug: p.slug,
-    name: p.name,
-    brand: p.brand,
-    category: p.category,
-    categorySlug: p.categorySlug,
-    price: p.sellingPrice,
-    originalPrice: p.originalPrice ?? undefined,
-    image: p.images[0]?.url || "/images/hero-smartphone.jpg",
-    badge: p.isTrending ? "Trending" : p.isFeatured ? "Featured" : undefined,
-    inStock: p.stockQuantity > 0,
-    rating: p.rating,
-    specs: Object.values(p.specifications).slice(0, 3),
-    colors: p.variants
-      .map((v) => v.colorHex)
-      .filter((c): c is string => Boolean(c)),
-  };
-}
 
 export function ShopCatalogClient() {
   const searchParams = useSearchParams();
@@ -42,11 +21,12 @@ export function ShopCatalogClient() {
   const [sort, setSort] = useState(searchParams.get("sort") || "featured");
   const [page, setPage] = useState(1);
 
-  const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [products, setProducts] = useState<ProductSummary[]>([]);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [brands, setBrands] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -56,16 +36,17 @@ export function ShopCatalogClient() {
     const paramSearch = searchParams.get("search") || "";
     const timer = window.setTimeout(() => {
       setCategory(paramCat);
-      if (paramSearch) setSearch(paramSearch);
+      setSearch(paramSearch);
       setPage(1);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [searchParams]);
 
-  const fetchCatalog = useCallback(async () => {
+  const fetchCatalog = useCallback(async (signal: AbortSignal) => {
+    setFailed(false);
     setLoading(true);
     try {
-      const qs = new URLSearchParams();
+      const qs = new URLSearchParams({ view: "cards" });
       if (search.trim()) qs.set("search", search.trim());
       if (category !== "all") qs.set("category", category);
       if (brand !== "all") qs.set("brand", brand);
@@ -76,32 +57,40 @@ export function ShopCatalogClient() {
       qs.set("page", String(page));
       qs.set("limit", "12");
 
-      const res = await fetch(`/api/products?${qs.toString()}`);
+      const res = await fetch(`/api/products?${qs.toString()}`, { signal });
+      if (!res.ok) throw new Error("Catalogue unavailable");
       if (res.ok) {
         const data = (await res.json()) as {
-          items: ProductRecord[];
+          items: ProductSummary[];
           total: number;
           totalPages: number;
           categories: CategoryRecord[];
           brands: string[];
         };
+        if (signal.aborted) return;
         setProducts(data.items);
         setTotal(data.total);
         setTotalPages(data.totalPages);
         setCategories(data.categories);
         setBrands(data.brands);
       }
+    } catch {
+      if (!signal.aborted) setFailed(true);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [search, category, brand, minPrice, maxPrice, inStockOnly, sort, page]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      void fetchCatalog();
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [fetchCatalog]);
+      void fetchCatalog(controller.signal);
+    }, search || minPrice || maxPrice ? 150 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [fetchCatalog, search, minPrice, maxPrice]);
 
   const resetFilters = () => {
     setSearch("");
@@ -121,7 +110,7 @@ export function ShopCatalogClient() {
       : categories.find((c) => c.slug === category)?.name || "Shop";
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl px-3 py-6 sm:py-10 sm:px-6 lg:px-8">
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-6 md:flex-row md:items-end">
         <div>
@@ -137,7 +126,7 @@ export function ShopCatalogClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 sm:w-64 sm:flex-none">
+          <div className="relative basis-full sm:basis-auto sm:w-64 sm:flex-none">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
             <input
               type="text"
@@ -168,6 +157,7 @@ export function ShopCatalogClient() {
 
           <button
             type="button"
+            aria-expanded={mobileFiltersOpen}
             onClick={() => setMobileFiltersOpen((v) => !v)}
             className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm font-medium text-[#111827] lg:hidden"
           >
@@ -212,14 +202,14 @@ export function ShopCatalogClient() {
         ))}
       </div>
 
-      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:gap-8 lg:grid-cols-12">
         {/* Filters Sidebar */}
         <aside
           className={`lg:col-span-3 space-y-6 ${
             mobileFiltersOpen ? "block" : "hidden lg:block"
           }`}
         >
-          <div className="rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-5 space-y-5">
+          <div className="rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#111827]">Filters</h2>
               <button
@@ -304,13 +294,20 @@ export function ShopCatalogClient() {
         {/* Product Grid */}
         <div className="lg:col-span-9">
           {loading ? (
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3">
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
                   className="h-80 animate-pulse rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA]"
                 />
               ))}
+            </div>
+          ) : failed ? (
+            <p role="alert">Could not load products. Please refresh and try again.</p>
+          ) : !brands.length && !total ? (
+            <div className="rounded-2xl bg-slate-50 p-8 text-center">
+              <h2 className="font-semibold">Products coming soon</h2>
+              <p className="mt-2 text-sm">Contact the shop for availability. Repair bookings are open.</p>
             </div>
           ) : products.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-12 text-center">
@@ -326,9 +323,9 @@ export function ShopCatalogClient() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3">
                 {products.map((product) => (
-                  <ProductCard key={product.id} product={toSummary(product)} />
+                  <ProductCard key={product.id} product={product} />
                 ))}
               </div>
 

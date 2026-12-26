@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
+import styles from "./login.module.css";
 import Link from "next/link";
 import {
   AlertCircle,
   LogOut,
   Package,
   ShieldCheck,
-  User,
+  Mail, LockKeyhole, Eye, EyeOff, ArrowRight, LoaderCircle,
   Wrench,
   XCircle,
 } from "lucide-react";
@@ -37,6 +39,7 @@ export default function AccountPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -216,7 +219,7 @@ export default function AccountPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className={`${styles.pending} mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8`}>
         <div className="h-72 animate-pulse rounded-3xl bg-[#F4F6FA]" />
       </div>
     );
@@ -224,124 +227,115 @@ export default function AccountPage() {
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-md px-4 py-14 sm:px-6">
-        <div className="rounded-3xl border border-[#E5E7EB] bg-white p-8 shadow-sm">
-          <div className="text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#2563EB]">
-              <User className="h-6 w-6" />
-            </div>
-            <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#111827]">
-              {authTab === "login" ? "Welcome Back" : "Create Customer Account"}
+      <div className={styles.screen}>
+        <div className={styles.brand}>
+          <Image src="/bc-glass.webp" width={594} height={338} unoptimized alt=""
+            className={styles.logo} />
+          <div className={styles.wordmark}>Bujji <span>Cellulars</span></div>
+          <p>Mobiles &amp; electronics · Dachepalli</p>
+        </div>
+        <div className={styles.panel}>
+          <div className={styles.heading}>
+            <h1 className="text-3xl font-bold tracking-tight text-slate-950">
+              {authTab === "login" ? "Welcome back" : "Create account"}
             </h1>
-            <p className="mt-1 text-sm text-[#64748B]">
-              Track orders and manage your mobile repair bookings.
-            </p>
+            <p className="mt-1 text-sm text-slate-600">Track orders and repairs.</p>
+          </div>
+          <div className="relative mt-4 grid grid-cols-2 border-b border-slate-200">
+            {(["login","register"] as const).map(tab => (
+              <button key={tab} type="button" aria-pressed={authTab === tab}
+                disabled={submitting}
+                onClick={() => {
+                  setAuthTab(tab);
+                  setAuthError("");
+                  setVisible(false);
+                }}
+                className="min-h-12 cursor-pointer font-semibold text-slate-600 aria-pressed:text-blue-700">
+                {tab === "login" ? "Sign in" : "Register"}
+              </button>
+            ))}
+            <span className={`absolute bottom-0 h-0.5 w-1/2 bg-blue-600 motion-safe:transition-transform ${authTab === "register" ? "translate-x-full" : ""}`} />
           </div>
 
-          <div className="mt-6 grid grid-cols-2 rounded-xl bg-[#F4F6FA] p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab("login");
-                setAuthError("");
-              }}
-              className={`rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer ${
-                authTab === "login"
-                  ? "bg-white text-[#111827] shadow-xs"
-                  : "text-[#64748B]"
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab("register");
-                setAuthError("");
-              }}
-              className={`rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer ${
-                authTab === "register"
-                  ? "bg-white text-[#111827] shadow-xs"
-                  : "text-[#64748B]"
-              }`}
-            >
-              Register
-            </button>
-          </div>
-
-          <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
             {authTab === "register" && (
-              <>
+              <div className={styles.names}>
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                  <label htmlFor="customer-name" className="mb-1.5 block text-sm font-semibold text-[#111827]">
                     Full Name
                   </label>
                   <input
-                    type="text"
+                    id="customer-name" autoComplete="name" type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Karthik Reddy"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                    placeholder="Your full name"
+                    className="h-12 w-full rounded-lg border border-slate-300 px-3 text-base focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                  <label htmlFor="customer-tel" className="mb-1.5 block text-sm font-semibold text-[#111827]">
                     Mobile Number
                   </label>
                   <input
-                    type="tel"
+                    id="customer-tel" autoComplete="tel" type="tel"
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98480 12345"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                    placeholder="10-digit mobile number"
+                    className="h-12 w-full rounded-lg border border-slate-300 px-3 text-base focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
-              </>
+              </div>
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+              <label htmlFor="customer-email" className="mb-1.5 block text-sm font-semibold text-[#111827]">
                 Email Address
               </label>
+              <div className="relative"><Mail aria-hidden="true" size={18} className="pointer-events-none absolute left-3 top-4 text-slate-500"/>
               <input
-                type="email"
+                id="customer-email" autoComplete="email" type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-              />
+                className="h-12 w-full rounded-lg border border-slate-300 pl-10 pr-12 text-base focus:border-[#2563EB] focus:outline-none"
+              /></div>
             </div>
 
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label className="block text-xs font-semibold text-[#111827]">
+                <label htmlFor="customer-password" className="block text-sm font-semibold text-[#111827]">
                   Password
                 </label>
                 {authTab === "login" && (
                   <Link
                     href="/reset-password"
-                    className="text-xs font-medium text-[#2563EB] hover:underline"
+                    className="text-sm font-medium text-[#2563EB] hover:underline"
                   >
                     Forgot password?
                   </Link>
                 )}
               </div>
+              <div className="relative"><LockKeyhole aria-hidden="true" size={18} className="pointer-events-none absolute left-3 top-4 text-slate-500"/>
               <input
-                type="password"
+                id="customer-password" autoComplete={authTab === "login" ? "current-password" : "new-password"} type={visible ? "text" : "password"}
                 required
                 minLength={authTab === "register" ? 8 : 1}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-              />
+                className="h-12 w-full rounded-lg border border-slate-300 pl-10 pr-12 text-base focus:border-[#2563EB] focus:outline-none"
+              /><button type="button" aria-label={visible ? "Hide password" : "Show password"}
+                  className="absolute inset-y-0 right-0 grid w-12 place-items-center text-slate-600"
+                  onClick={() => setVisible(v => !v)}>
+                  {visible ? <EyeOff size={19}/> : <Eye size={19}/>}
+                </button></div>
             </div>
 
             {authError && (
-              <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+              <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 {authError}
               </div>
@@ -353,22 +347,24 @@ export default function AccountPage() {
               disabled={submitting}
               className="w-full"
             >
+              {submitting && <LoaderCircle size={18} className="motion-safe:animate-spin" />}
               {submitting
                 ? "Please wait..."
                 : authTab === "login"
                 ? "Sign In"
                 : "Create Account"}
+              {!submitting && <ArrowRight size={18} />}
             </Button>
           </form>
 
           <div className="mt-5 border-t border-[#E5E7EB] pt-4 text-center">
             <p className="text-xs text-[#64748B]">
-              Are you an admin?{" "}
+
               <Link
                 href="/admin/login"
                 className="font-semibold text-[#2563EB] hover:underline"
               >
-                Sign in to Admin Dashboard →
+                <ShieldCheck className="inline mr-1" size={16} /> Admin sign in
               </Link>
             </p>
           </div>

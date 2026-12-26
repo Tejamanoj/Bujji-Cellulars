@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Star, ShoppingBag, Plus } from "lucide-react";
+import { Star, Plus } from "lucide-react";
 import type { ProductSummary } from "@/types/store";
 import { formatINR } from "@/lib/utilities/cn";
 import { optimizeCloudinaryUrl } from "@/lib/utilities/cloudinary-url";
@@ -15,7 +15,9 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product }: ProductCardProps) {
-  const { addItem } = useCart();
+  const { addItem, items } = useCart();
+  const line = items.find(item => item.key === `${product.id}:default`);
+  const atLimit = (line?.quantity ?? 0) >= (product.quickAddLimit ?? 0);
 
   const discountPercent =
     product.originalPrice && product.originalPrice > product.price
@@ -25,7 +27,7 @@ export function ProductCard({ product }: ProductCardProps) {
       : null;
 
   const handleQuickAdd = () => {
-    if (!product.inStock) return;
+    if (!product.inStock || !product.quickAddLimit || atLimit) return;
     addItem({
       productId: product.id,
       slug: product.slug,
@@ -33,7 +35,7 @@ export function ProductCard({ product }: ProductCardProps) {
       image: product.image,
       unitPrice: product.price,
       quantity: 1,
-      maxStock: 10,
+      maxStock: product.quickAddLimit,
     });
   };
 
@@ -41,9 +43,9 @@ export function ProductCard({ product }: ProductCardProps) {
     <HoverLiftCard className="group flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white transition-shadow duration-200 hover:shadow-lg hover:shadow-[#111827]/5">
       <Link
         href={`/products/${product.slug}`}
-        className="relative aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] p-5"
+        className="relative aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] p-5"
       >
-        <div className="absolute left-3.5 top-3.5 z-10 flex flex-wrap items-center gap-1.5">
+        <div className="absolute left-1.5 top-1.5 z-10 flex flex-wrap items-center gap-1.5">
           {!product.inStock && (
             <Badge variant="neutral">Out of Stock</Badge>
           )}
@@ -59,30 +61,30 @@ export function ProductCard({ product }: ProductCardProps) {
           src={optimizeCloudinaryUrl(product.image, 480)}
           alt={product.name}
           fill
-          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+          sizes="(max-width: 1024px) 50vw, 25vw"
           className="object-contain p-5 transition-transform duration-300 group-hover:scale-105"
         />
       </Link>
 
-      <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
+      <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-4">
         <div>
           <div className="flex items-center justify-between gap-2 text-xs text-[#64748B]">
-            <span className="font-medium uppercase tracking-wide">
+            <span className="truncate font-medium uppercase tracking-wide">
               {product.brand}
             </span>
-            <span className="inline-flex items-center gap-1 font-medium text-[#111827]">
+            {product.rating > 0 && (<span className="inline-flex items-center gap-1 font-medium text-[#111827]">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
               {product.rating.toFixed(1)}
-            </span>
+            </span>)}
           </div>
 
           <Link href={`/products/${product.slug}`}>
-            <h3 className="mt-1.5 line-clamp-1 text-base font-semibold text-[#111827] transition-colors group-hover:text-[#2563EB]">
+            <h3 className="mt-1.5 line-clamp-2 break-words text-sm sm:text-base font-semibold text-[#111827] transition-colors group-hover:text-[#2563EB]">
               {product.name}
             </h3>
           </Link>
 
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
+          <div className="mt-2.5 hidden sm:flex flex-wrap gap-1.5">
             {product.specs.slice(0, 3).map((spec) => (
               <span
                 key={spec}
@@ -94,10 +96,10 @@ export function ProductCard({ product }: ProductCardProps) {
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between border-t border-[#E5E7EB] pt-3.5">
+        <div className="mt-3 flex flex-col gap-2 border-t border-[#E5E7EB] pt-3.5">
           <div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-lg font-bold text-[#111827]">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-base sm:text-lg font-bold text-[#111827]">
                 {formatINR(product.price)}
               </span>
               {product.originalPrice && (
@@ -107,7 +109,7 @@ export function ProductCard({ product }: ProductCardProps) {
               )}
             </div>
             {product.colors && product.colors.length > 0 && (
-              <div className="mt-1.5 flex items-center gap-1.5">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {product.colors.map((color) => (
                   <span
                     key={color}
@@ -119,25 +121,19 @@ export function ProductCard({ product }: ProductCardProps) {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleQuickAdd}
-              disabled={!product.inStock}
-              title={product.inStock ? "Add to cart" : "Out of stock"}
-              aria-label={`Add ${product.name} to cart`}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F4F6FA] text-[#111827] transition-colors hover:bg-[#2563EB] hover:text-white disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
+          {product.quickAddLimit && product.inStock ? (
+            <button type="button" onClick={handleQuickAdd} disabled={atLimit}
+              aria-label={atLimit ? "Stock limit reached" : `Add ${product.name} to cart`}
+              className="flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-50 px-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:text-slate-500">
+              {!atLimit && <Plus size={16} />}
+              {atLimit ? "Limit reached" : "Add"}
             </button>
-            <Link
-              href={`/products/${product.slug}`}
-              aria-label={`View ${product.name}`}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111827] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
-            >
-              <ShoppingBag className="h-4 w-4" />
+          ) : (
+            <Link href={`/products/${product.slug}`}
+              className="grid min-h-11 place-items-center rounded-lg bg-slate-100 px-2 text-center text-sm font-semibold text-slate-800 hover:bg-slate-200">
+              {product.inStock ? "Choose options" : "View details"}
             </Link>
-          </div>
+          )}
         </div>
       </div>
     </HoverLiftCard>

@@ -31,9 +31,8 @@ export default function CartPage() {
   const [couponError, setCouponError] = useState("");
   const [applyingCoupon, setApplyingCoupon] = useState(false);
 
-  const deliveryFee = subtotal === 0 || subtotal >= 2000 ? 0 : 99;
   const effectiveDiscount = Math.min(couponDiscount, subtotal);
-  const grandTotal = Math.max(0, subtotal - effectiveDiscount + deliveryFee);
+  const grandTotal = Math.max(0, subtotal - effectiveDiscount);
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,6 +119,7 @@ export default function CartPage() {
                   <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] p-2">
                     <Image
                       src={item.image || "/images/hero-smartphone.jpg"}
+                      sizes="80px"
                       alt={item.name}
                       fill
                       className="object-contain p-1.5"
@@ -150,13 +150,13 @@ export default function CartPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 sm:justify-end">
-                  <div className="flex h-9 items-center rounded-lg border border-[#E5E7EB] bg-[#F4F6FA]">
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                  <div className="flex h-11 items-center rounded-lg border border-[#E5E7EB] bg-[#F4F6FA]">
                     <button
                       type="button"
                       onClick={() => updateQuantity(item.key, item.quantity - 1)}
                       aria-label="Decrease quantity"
-                      className="flex h-full w-8 items-center justify-center text-[#64748B] hover:text-[#111827] cursor-pointer"
+                      className="flex h-full w-11 items-center justify-center text-[#64748B] hover:text-[#111827] cursor-pointer"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
@@ -168,13 +168,13 @@ export default function CartPage() {
                       onClick={() => updateQuantity(item.key, item.quantity + 1)}
                       disabled={item.quantity >= item.maxStock}
                       aria-label="Increase quantity"
-                      className="flex h-full w-8 items-center justify-center text-[#64748B] hover:text-[#111827] disabled:opacity-40 cursor-pointer"
+                      className="flex h-full w-11 items-center justify-center text-[#64748B] hover:text-[#111827] disabled:opacity-40 cursor-pointer"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  <p className="w-24 text-right text-base font-bold text-[#111827]">
+                  <p className="min-w-0 text-right text-base font-bold text-[#111827]">
                     {formatINR(item.unitPrice * item.quantity)}
                   </p>
 
@@ -193,9 +193,12 @@ export default function CartPage() {
 
           {/* Summary */}
           <div className="lg:col-span-4">
-            <div className="rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-6 space-y-5">
+            <div className="rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-4 sm:p-6 space-y-5">
               <h2 className="text-lg font-bold text-[#111827]">
-                Order Summary
+                Order summary
+                <span className="ml-2 text-sm font-medium text-slate-500">
+                  ({items.reduce((sum, item) => sum + item.quantity, 0)})
+                </span>
               </h2>
 
               <form onSubmit={handleApplyCoupon} className="space-y-2">
@@ -209,7 +212,7 @@ export default function CartPage() {
                       type="text"
                       value={codeInput}
                       onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                      placeholder="e.g. WELCOME10"
+                      placeholder="Enter coupon code"
                       className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-white pl-9 pr-3 text-sm uppercase text-[#111827] focus:border-[#2563EB] focus:outline-none"
                     />
                   </div>
@@ -243,7 +246,7 @@ export default function CartPage() {
                 <div className="flex justify-between text-[#64748B]">
                   <span>Delivery Charges</span>
                   <span className="font-medium text-[#111827]">
-                    {deliveryFee === 0 ? "Free" : formatINR(deliveryFee)}
+                    At checkout
                   </span>
                 </div>
                 {effectiveDiscount > 0 && (
@@ -255,7 +258,7 @@ export default function CartPage() {
                   </div>
                 )}
                 <div className="flex justify-between border-t border-[#E5E7EB] pt-3 text-base font-bold text-[#111827]">
-                  <span>Total Payable</span>
+                  <span>Total before delivery</span>
                   <span>{formatINR(grandTotal)}</span>
                 </div>
               </div>
@@ -265,7 +268,7 @@ export default function CartPage() {
                 <ArrowRight className="h-4 w-4" />
               </ButtonLink>
               <p className="text-center text-xs text-[#64748B]">
-                Free delivery on orders above ₹2,000. Store pickup is always free.
+                Choose store pickup or delivery at checkout.
               </p>
             </div>
           </div>
