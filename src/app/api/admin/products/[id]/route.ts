@@ -15,6 +15,7 @@ export async function PATCH(
     const { id } = await context.params;
     const body = (await req.json()) as {
       sellingPrice?: number;
+      purchasePrice?: number | null;
       stockQuantity?: number;
       isActive?: boolean;
       name?: string;
@@ -25,6 +26,11 @@ export async function PATCH(
         if (typeof body.stockQuantity === "number" && body.stockQuantity >= 0) {
           const inv = await tx.inventory.findUnique({ where: { productId: id } });
           if (inv) {
+            if (Math.floor(body.stockQuantity) < inv.reservedQuantity) {
+              throw new Error(
+                `Stock cannot drop below ${inv.reservedQuantity} reserved online order unit(s).`
+              );
+            }
             await tx.inventory.update({
               where: { id: inv.id },
               data: { stockQuantity: Math.floor(body.stockQuantity) },
@@ -37,12 +43,23 @@ export async function PATCH(
             ...(typeof body.sellingPrice === "number" && body.sellingPrice > 0
               ? { sellingPrice: body.sellingPrice }
               : {}),
+            ...(typeof body.purchasePrice === "number" && body.purchasePrice >= 0
+              ? { purchasePrice: body.purchasePrice }
+              : body.purchasePrice === null
+              ? { purchasePrice: null }
+              : {}),
             ...(typeof body.isActive === "boolean"
               ? { isActive: body.isActive }
               : {}),
             ...(typeof body.name === "string" && body.name.trim()
               ? { name: body.name.trim() }
               : {}),
+          },
+          select: {
+            id: true,
+            name: true,
+            sellingPrice: true,
+            isActive: true,
           },
         });
       });

@@ -9,7 +9,9 @@ export type AdminNotificationCategory =
   | "REFUND"
   | "LOW_STOCK"
   | "OUT_OF_STOCK"
-  | "SECURITY";
+  | "SECURITY"
+  | "BACKUP"
+  | "STORAGE";
 
 export interface AdminNotificationPreferences {
   enabled: boolean;
@@ -89,6 +91,8 @@ export function isCategoryEnabled(
     case "OUT_OF_STOCK":
       return prefs.inventoryAlerts;
     case "SECURITY":
+    case "BACKUP":
+    case "STORAGE":
       return prefs.securityAlerts;
     default:
       return true;

@@ -1,12 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
+  BarChart3,
   Boxes,
-  CheckCircle2,
-  IndianRupee,
   Plus,
+  ReceiptIndianRupee,
   ShieldCheck,
   ShoppingCart,
   Users,
@@ -14,26 +14,40 @@ import {
 } from "lucide-react";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { formatINR } from "@/lib/utilities/cn";
-import { Badge } from "@/components/ui/Badge";
 
-const QUICK_ACTIONS = [
-  { label: "Add Product", desc: "Smart auto-fill", href: "/admin/products", icon: Plus, accent: true },
-  { label: "Update Stock", desc: "Quick adjust", href: "/admin/inventory", icon: Boxes, accent: false },
-  { label: "Manage Orders", desc: "Dispatch & pickup", href: "/admin/orders", icon: ShoppingCart, accent: false },
-  { label: "Verify Payments", desc: "Approve UPI UTR", href: "/admin/orders", icon: ShieldCheck, accent: false },
-  { label: "Repair Booking", desc: "Status & quotes", href: "/admin/repairs", icon: Wrench, accent: false },
-];
+interface DailySummary {
+  onlineSales: number;
+  shopSales: number;
+  repairCollections: number;
+  cashReceived: number;
+  upiReceived: number;
+  cardReceived: number;
+  refunds: number;
+  pendingPaymentsCount: number;
+  totalCollections: number;
+  estimatedGrossProfit: number | null;
+}
 
 export default function AdminDashboardPage() {
   const { data, loading, error } = useAdminState();
+  const [summary, setSummary] = useState<DailySummary | null>(null);
+
+  useEffect(() => {
+    fetch("/api/admin/summary", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: DailySummary | null) => {
+        if (body) setSummary(body);
+      })
+      .catch(() => {});
+  }, []);
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <div className="h-8 w-56 animate-pulse rounded-xl bg-white" />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-24 animate-pulse rounded-2xl bg-white" />
+      <div className="space-y-5">
+        <div className="h-9 w-56 animate-pulse rounded-xl bg-white" />
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="h-28 animate-pulse rounded-2xl bg-white" />
           ))}
         </div>
       </div>
@@ -43,64 +57,114 @@ export default function AdminDashboardPage() {
   if (error || !data) {
     return (
       <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        {error || "Unable to load dashboard."}
+        {error || "Unable to load shop dashboard."}
       </div>
     );
   }
 
-  const pendingPayments = data.orders.filter(
-    (o) => o.payment?.status === "PENDING_VERIFICATION"
-  ).length;
+  const pendingPayments =
+    summary?.pendingPaymentsCount ??
+    data.orders.filter((o) => o.payment?.status === "PENDING_VERIFICATION").length;
 
-  const statCards = [
-    { label: "Total Sales", value: formatINR(data.kpis.totalSales), icon: IndianRupee, href: "/admin/orders" },
-    { label: "Pending Orders", value: data.kpis.pendingOrders, icon: ShoppingCart, href: "/admin/orders" },
-    { label: "UPI Pending", value: pendingPayments, icon: CheckCircle2, href: "/admin/orders" },
-    { label: "Low Stock", value: data.kpis.lowStockProducts, icon: AlertTriangle, href: "/admin/inventory" },
-    { label: "Active Repairs", value: data.kpis.pendingRepairs, icon: Wrench, href: "/admin/repairs" },
-    { label: "Customers", value: data.kpis.totalCustomers, icon: Users, href: "/admin/customers" },
+  const cards = [
+    {
+      label: "Quick Sale",
+      sub: "Walk-in bill & receipt",
+      href: "/admin/quick-sale",
+      icon: ReceiptIndianRupee,
+      primary: true,
+    },
+    {
+      label: "Add Product",
+      sub: "Photo, price & stock",
+      href: "/admin/products",
+      icon: Plus,
+      primary: false,
+    },
+    {
+      label: "Update Stock",
+      sub: `${data.kpis.lowStockProducts} low stock`,
+      href: "/admin/inventory",
+      icon: Boxes,
+      primary: false,
+    },
+    {
+      label: "New Orders",
+      sub: `${data.kpis.pendingOrders} pending`,
+      href: "/admin/orders",
+      icon: ShoppingCart,
+      primary: false,
+    },
+    {
+      label: "Check Payment",
+      sub: `${pendingPayments} to check`,
+      href: "/admin/orders",
+      icon: ShieldCheck,
+      primary: false,
+    },
+    {
+      label: "Add Repair",
+      sub: `${data.kpis.pendingRepairs} active repairs`,
+      href: "/admin/repairs",
+      icon: Wrench,
+      primary: false,
+    },
+    {
+      label: "Customers",
+      sub: `${data.kpis.totalCustomers} saved`,
+      href: "/admin/customers",
+      icon: Users,
+      primary: false,
+    },
+    {
+      label: "Sales Reports",
+      sub: "Daily, monthly & Excel",
+      href: "/admin/reports",
+      icon: BarChart3,
+      primary: false,
+    },
   ];
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
-          Quick Control Center
-        </p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#111827] sm:text-3xl">
-          Store Dashboard
+        <h1 className="text-2xl font-bold text-[#111827] sm:text-3xl">
+          Shop Home
         </h1>
+        <p className="mt-1 text-sm text-[#64748B]">
+          Tap any button below to manage your daily shop work.
+        </p>
       </div>
 
-      {/* Quick Actions */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {QUICK_ACTIONS.map((action) => {
-          const Icon = action.icon;
+      {/* 8 Big Touch-Friendly Action Cards */}
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+        {cards.map((card) => {
+          const Icon = card.icon;
           return (
             <Link
-              key={action.label}
-              href={action.href}
-              className={`flex flex-col justify-between rounded-2xl border p-4 transition-all hover:-translate-y-0.5 ${
-                action.accent
-                  ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/20 hover:bg-[#1D4ED8]"
-                  : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#2563EB]/40"
+              key={card.label}
+              href={card.href}
+              className={`flex min-h-28 flex-col justify-between rounded-2xl border p-4 transition active:scale-[0.98] ${
+                card.primary
+                  ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm"
+                  : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#2563EB]/50"
               }`}
             >
               <div
-                className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-                  action.accent ? "bg-white/20 text-white" : "bg-[#EFF6FF] text-[#2563EB]"
+                className={`flex h-11 w-11 items-center justify-center rounded-xl ${
+                  card.primary ? "bg-white/20 text-white" : "bg-[#EFF6FF] text-[#2563EB]"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-5 w-5" />
               </div>
               <div className="mt-3">
-                <p className="text-sm font-semibold leading-tight">{action.label}</p>
+                <p className="text-base font-bold leading-tight">{card.label}</p>
                 <p
-                  className={`mt-0.5 text-[11px] ${
-                    action.accent ? "text-white/80" : "text-[#64748B]"
+                  className={`mt-0.5 text-xs ${
+                    card.primary ? "text-white/85" : "text-[#64748B]"
                   }`}
                 >
-                  {action.desc}
+                  {card.sub}
                 </p>
               </div>
             </Link>
@@ -108,108 +172,74 @@ export default function AdminDashboardPage() {
         })}
       </div>
 
-      {/* Minimal KPI Row */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {statCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Link
-              key={card.label}
-              href={card.href}
-              className="rounded-2xl border border-[#E5E7EB] bg-white p-4 transition-colors hover:border-[#2563EB]/40"
-            >
-              <div className="flex items-center justify-between text-[#64748B]">
-                <span className="text-xs font-medium">{card.label}</span>
-                <Icon className="h-3.5 w-3.5 text-[#2563EB]" />
-              </div>
-              <p className="mt-2 text-xl font-bold text-[#111827]">{card.value}</p>
-            </Link>
-          );
-        })}
-      </div>
+      {/* Today's Shop Summary */}
+      <div className="rounded-3xl border border-[#E5E7EB] bg-white p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold text-[#111827]">Today&apos;s Sales Summary</h2>
+          <Link href="/admin/reports" className="text-xs font-semibold text-[#2563EB] hover:underline">
+            Full Report →
+          </Link>
+        </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Orders Needing Action */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-[#111827]">
-              Recent Orders &amp; UPI Queue
-            </h2>
-            <Link
-              href="/admin/orders"
-              className="text-xs font-semibold text-[#2563EB] hover:underline"
-            >
-              View all
-            </Link>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-2xl bg-[#EFF6FF] p-3.5">
+            <p className="text-xs font-medium text-[#2563EB]">Total Collected</p>
+            <p className="mt-1 text-xl font-bold text-[#111827]">
+              {formatINR(summary?.totalCollections ?? 0)}
+            </p>
           </div>
-          <div className="mt-4 divide-y divide-[#E5E7EB]">
-            {data.orders.slice(0, 5).map((order) => (
-              <div
-                key={order.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
-              >
-                <div>
-                  <p className="font-semibold text-[#111827]">
-                    {order.orderNumber} &middot; {order.customerName}
-                  </p>
-                  <p className="text-xs text-[#64748B]">
-                    UTR: {order.payment?.upiReference || "—"}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="font-bold text-[#111827]">
-                    {formatINR(order.totalAmount)}
-                  </p>
-                  <Badge
-                    variant={
-                      order.payment?.status === "VERIFIED" ? "success" : "blue"
-                    }
-                  >
-                    {order.payment?.status === "PENDING_VERIFICATION"
-                      ? "Verify UPI"
-                      : order.status.replace(/_/g, " ")}
-                  </Badge>
-                </div>
-              </div>
-            ))}
+          <div className="rounded-2xl bg-[#F4F6FA] p-3.5">
+            <p className="text-xs text-[#64748B]">Online Sales</p>
+            <p className="mt-1 text-lg font-bold text-[#111827]">
+              {formatINR(summary?.onlineSales ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-[#F4F6FA] p-3.5">
+            <p className="text-xs text-[#64748B]">Shop Sales</p>
+            <p className="mt-1 text-lg font-bold text-[#111827]">
+              {formatINR(summary?.shopSales ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-emerald-50 p-3.5">
+            <p className="text-xs text-emerald-700">Repair Payments</p>
+            <p className="mt-1 text-lg font-bold text-emerald-800">
+              {formatINR(summary?.repairCollections ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E5E7EB] p-3">
+            <p className="text-xs text-[#64748B]">Cash Received</p>
+            <p className="mt-0.5 text-base font-bold text-[#111827]">
+              {formatINR(summary?.cashReceived ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E5E7EB] p-3">
+            <p className="text-xs text-[#64748B]">UPI Received</p>
+            <p className="mt-0.5 text-base font-bold text-[#111827]">
+              {formatINR(summary?.upiReceived ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E5E7EB] p-3">
+            <p className="text-xs text-[#64748B]">Card at Store</p>
+            <p className="mt-0.5 text-base font-bold text-[#111827]">
+              {formatINR(summary?.cardReceived ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E5E7EB] p-3">
+            <p className="text-xs text-[#64748B]">Refunds Today</p>
+            <p className="mt-0.5 text-base font-bold text-red-600">
+              {formatINR(summary?.refunds ?? 0)}
+            </p>
           </div>
         </div>
 
-        {/* Low Stock Alert List */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-[#111827]">
-              Low Stock Alerts
-            </h2>
-            <Link
-              href="/admin/inventory"
-              className="text-xs font-semibold text-[#2563EB] hover:underline"
-            >
-              Restock
-            </Link>
-          </div>
-          <div className="mt-4 divide-y divide-[#E5E7EB]">
-            {data.products
-              .filter((p) => p.stockQuantity <= p.lowStockThreshold)
-              .slice(0, 5)
-              .map((prod) => (
-                <div
-                  key={prod.id}
-                  className="flex items-center justify-between gap-2 py-3 text-sm"
-                >
-                  <div>
-                    <p className="font-semibold text-[#111827]">{prod.name}</p>
-                    <p className="text-xs text-[#64748B]">{prod.brand}</p>
-                  </div>
-                  <Badge variant={prod.stockQuantity === 0 ? "neutral" : "blue"}>
-                    {prod.stockQuantity === 0
-                      ? "Out of Stock"
-                      : `${prod.stockQuantity} left`}
-                  </Badge>
-                </div>
-              ))}
-          </div>
-        </div>
+        {summary && summary.estimatedGrossProfit !== null && (
+          <p className="text-xs text-[#64748B]">
+            Estimated gross profit (items with buying price set):{" "}
+            <strong className="text-emerald-700">
+              {formatINR(summary.estimatedGrossProfit)}
+            </strong>
+          </p>
+        )}
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { clearAppBadgeSafely } from "@/lib/notifications/app-badge";
 
 const WARNING_SECONDS = 60;
 const HEARTBEAT_MIN_GAP_MS = 60_000;
+const ACTIVITY_BROADCAST_GAP_MS = 10_000;
 const CHANNEL_NAME = "bujji-admin-session";
 
 export function AdminSessionGuard() {
@@ -20,7 +21,9 @@ export function AdminSessionGuard() {
   );
 
   const lastActivityRef = useRef<number>(0);
+  const lastBroadcastRef = useRef<number>(0);
   const lastHeartbeatRef = useRef<number>(0);
+  const warningActiveRef = useRef<boolean>(false);
   const channelRef = useRef<BroadcastChannel | null>(null);
 
   const performLogout = useCallback(
@@ -71,11 +74,17 @@ export function AdminSessionGuard() {
   const recordGenuineActivity = useCallback(() => {
     const now = Date.now();
     lastActivityRef.current = now;
-    setWarningSecondsLeft(null);
-    try {
-      channelRef.current?.postMessage({ type: "activity", ts: now });
-    } catch {
-      // Ignore channel error
+    if (warningActiveRef.current) {
+      warningActiveRef.current = false;
+      setWarningSecondsLeft(null);
+    }
+    if (now - lastBroadcastRef.current >= ACTIVITY_BROADCAST_GAP_MS) {
+      lastBroadcastRef.current = now;
+      try {
+        channelRef.current?.postMessage({ type: "activity", ts: now });
+      } catch {
+        // Ignore channel error
+      }
     }
     void sendHeartbeat(false);
   }, [sendHeartbeat]);
@@ -110,7 +119,10 @@ export function AdminSessionGuard() {
       ch.onmessage = (e) => {
         if (e.data?.type === "activity" && typeof e.data.ts === "number") {
           lastActivityRef.current = Math.max(lastActivityRef.current, e.data.ts);
-          setWarningSecondsLeft(null);
+          if (warningActiveRef.current) {
+            warningActiveRef.current = false;
+            setWarningSecondsLeft(null);
+          }
         } else if (e.data?.type === "logout") {
           clearAdminClientCache();
           router.replace("/admin/login?reason=timeout");
@@ -137,11 +149,14 @@ export function AdminSessionGuard() {
       const limitMs = timeoutMinutes * 60_000;
       const remainingSec = Math.ceil((limitMs - idleMs) / 1000);
       if (remainingSec <= 0) {
+        warningActiveRef.current = false;
         setWarningSecondsLeft(null);
         void performLogout("timeout", true);
       } else if (remainingSec <= WARNING_SECONDS) {
+        warningActiveRef.current = true;
         setWarningSecondsLeft(remainingSec);
-      } else {
+      } else if (warningActiveRef.current) {
+        warningActiveRef.current = false;
         setWarningSecondsLeft(null);
       }
     }, 1000);

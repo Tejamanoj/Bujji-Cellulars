@@ -1,4 +1,4 @@
-export type RoleType = "CUSTOMER" | "ADMIN";
+export type RoleType = "CUSTOMER" | "ADMIN" | "SHOP_OWNER" | "SUPER_ADMIN";
 
 export type FulfillmentType = "HOME_DELIVERY" | "STORE_PICKUP";
 

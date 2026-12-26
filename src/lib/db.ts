@@ -67,6 +67,11 @@ export async function isDatabaseAvailable(): Promise<boolean> {
   return false;
 }
 
+export function markDatabaseHealthy() {
+  globalForPrisma.dbReachable = true;
+  globalForPrisma.dbCheckedAt = performance.now();
+}
+
 export function resetDbConnectivityCache() {
   globalForPrisma.dbCheckedAt = 0;
   globalForPrisma.dbReachable = undefined;

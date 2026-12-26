@@ -1,7 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, Image as ImageIcon, X, ZoomIn } from "lucide-react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  Image as ImageIcon,
+  MessageCircle,
+  Phone,
+  Plus,
+  X,
+  ZoomIn,
+} from "lucide-react";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { formatINR } from "@/lib/utilities/cn";
 import { Button } from "@/components/ui/Button";
@@ -28,6 +37,90 @@ export default function AdminRepairsPage() {
   const [finalMap, setFinalMap] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [showWalkIn, setShowWalkIn] = useState(false);
+  const [walkIn, setWalkIn] = useState({
+    customerName: "",
+    customerPhone: "",
+    mobileBrand: "",
+    deviceModel: "",
+    repairCategory: "DISPLAY_REPLACEMENT",
+    issueDescription: "",
+    estimatedCost: "",
+    advanceAmount: "0",
+    advanceMethod: "CASH" as "CASH" | "UPI" | "CARD_AT_STORE",
+  });
+  const [payAmountMap, setPayAmountMap] = useState<Record<string, string>>({});
+  const [payMethodMap, setPayMethodMap] = useState<Record<string, "CASH" | "UPI" | "CARD_AT_STORE">>({});
+
+  const handleAddWalkIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMessage("");
+    const res = await fetch("/api/admin/repairs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...walkIn,
+        estimatedCost: walkIn.estimatedCost ? Number(walkIn.estimatedCost) : undefined,
+        advanceAmount: Number(walkIn.advanceAmount) || 0,
+      }),
+    });
+    if (res.ok) {
+      setShowWalkIn(false);
+      setWalkIn({
+        customerName: "",
+        customerPhone: "",
+        mobileBrand: "",
+        deviceModel: "",
+        repairCategory: "DISPLAY_REPLACEMENT",
+        issueDescription: "",
+        estimatedCost: "",
+        advanceAmount: "0",
+        advanceMethod: "CASH",
+      });
+      setMessage("Walk-in repair added.");
+      await refresh();
+    }
+  };
+
+  const handleRecordPayment = async (
+    repairId: string,
+    kind: "ADVANCE" | "BALANCE",
+    markDelivered = false
+  ) => {
+    const amount = Number(payAmountMap[repairId] || "0");
+    if (amount <= 0) return;
+    const res = await fetch(`/api/admin/repairs/${repairId}/payments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount,
+        method: payMethodMap[repairId] || "CASH",
+        kind,
+        markDelivered,
+      }),
+    });
+    if (res.ok) {
+      setPayAmountMap((p) => ({ ...p, [repairId]: "" }));
+      setMessage(markDelivered ? "Payment saved & repair marked delivered." : "Repair payment saved.");
+      await refresh();
+    }
+  };
+
+  const buildRepairWhatsApp = (r: {
+    referenceNumber: string;
+    customerPhone: string;
+    mobileBrand: string;
+    deviceModel: string;
+    issueDescription: string;
+    estimatedCost?: number | null;
+    finalCost?: number | null;
+  }) => {
+    const clean = r.customerPhone.replace(/\D/g, "");
+    const phone = clean.length >= 10 ? `91${clean.slice(-10)}` : clean;
+    const cost = r.finalCost ?? r.estimatedCost;
+    const msg = `Bujji Cellulars — Repair Receipt\nTicket: ${r.referenceNumber}\nDevice: ${r.mobileBrand} ${r.deviceModel}\nProblem: ${r.issueDescription}\n${cost ? `Cost: ₹${cost}` : "Cost: After checkup"}\nThank you!`;
+    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  };
 
   const handleSave = async (repairId: string, currentStatus: RepairStatus) => {
     setMessage("");
@@ -53,14 +146,42 @@ export default function AdminRepairsPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
-          Service Lab
-        </p>
-        <h1 className="mt-1 text-2xl font-bold text-[#111827] sm:text-3xl">
-          Repair Management
-        </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
+            Shop Repairs
+          </p>
+          <h1 className="mt-1 text-2xl font-bold text-[#111827] sm:text-3xl">
+            Repair Management
+          </h1>
+        </div>
+        <Button type="button" onClick={() => setShowWalkIn((s) => !s)}>
+          <Plus className="h-4 w-4" />
+          Add Walk-in Repair
+        </Button>
       </div>
+
+      {showWalkIn && (
+        <form
+          onSubmit={handleAddWalkIn}
+          className="rounded-2xl border border-[#2563EB]/30 bg-white p-5 space-y-3"
+        >
+          <h2 className="text-base font-bold text-[#111827]">New Walk-in Repair</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
+            <input required placeholder="Customer Name" value={walkIn.customerName} onChange={(e) => setWalkIn({ ...walkIn, customerName: e.target.value })} className="h-10 rounded-xl border border-[#E5E7EB] px-3" />
+            <input required placeholder="Phone Number" value={walkIn.customerPhone} onChange={(e) => setWalkIn({ ...walkIn, customerPhone: e.target.value })} className="h-10 rounded-xl border border-[#E5E7EB] px-3" />
+            <input required placeholder="Brand (e.g. Samsung)" value={walkIn.mobileBrand} onChange={(e) => setWalkIn({ ...walkIn, mobileBrand: e.target.value })} className="h-10 rounded-xl border border-[#E5E7EB] px-3" />
+            <input required placeholder="Model (e.g. A55)" value={walkIn.deviceModel} onChange={(e) => setWalkIn({ ...walkIn, deviceModel: e.target.value })} className="h-10 rounded-xl border border-[#E5E7EB] px-3" />
+            <input type="number" min={0} placeholder="Estimated Cost (₹)" value={walkIn.estimatedCost} onChange={(e) => setWalkIn({ ...walkIn, estimatedCost: e.target.value })} className="h-10 rounded-xl border border-[#E5E7EB] px-3" />
+            <input type="number" min={0} placeholder="Advance Paid (₹)" value={walkIn.advanceAmount} onChange={(e) => setWalkIn({ ...walkIn, advanceAmount: e.target.value })} className="h-10 rounded-xl border border-[#E5E7EB] px-3" />
+          </div>
+          <input required placeholder="Describe the problem..." value={walkIn.issueDescription} onChange={(e) => setWalkIn({ ...walkIn, issueDescription: e.target.value })} className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" size="sm">Save Repair Ticket</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowWalkIn(false)}>Cancel</Button>
+          </div>
+        </form>
+      )}
 
       {message && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
@@ -177,9 +298,61 @@ export default function AdminRepairsPage() {
               />
             </div>
 
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                href={`tel:${repair.customerPhone}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] hover:border-[#2563EB]"
+              >
+                <Phone className="h-3.5 w-3.5 text-[#2563EB]" />
+                Call Customer
+              </a>
+              <a
+                href={buildRepairWhatsApp(repair)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                WhatsApp Receipt
+              </a>
+              <input
+                type="number"
+                min={1}
+                placeholder="Payment ₹"
+                value={payAmountMap[repair.id] || ""}
+                onChange={(e) => setPayAmountMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                className="h-9 w-28 rounded-xl border border-[#E5E7EB] px-2.5 text-xs"
+              />
+              <select
+                value={payMethodMap[repair.id] || "CASH"}
+                onChange={(e) => setPayMethodMap((p) => ({ ...p, [repair.id]: e.target.value as "CASH" | "UPI" | "CARD_AT_STORE" }))}
+                className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-2 text-xs"
+              >
+                <option value="CASH">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="CARD_AT_STORE">Card</option>
+              </select>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void handleRecordPayment(repair.id, "ADVANCE", false)}
+              >
+                + Advance
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void handleRecordPayment(repair.id, "BALANCE", true)}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Mark Delivered
+              </Button>
+            </div>
+
             <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-3 text-xs text-[#64748B]">
               <span>
-                Current Estimate:{" "}
+                Estimate:{" "}
                 {repair.estimatedCost ? formatINR(repair.estimatedCost) : "—"} |
                 Final: {repair.finalCost ? formatINR(repair.finalCost) : "—"}
               </span>
@@ -187,7 +360,7 @@ export default function AdminRepairsPage() {
                 size="sm"
                 onClick={() => handleSave(repair.id, repair.status)}
               >
-                Save Update
+                Save Changes
               </Button>
             </div>
           </div>

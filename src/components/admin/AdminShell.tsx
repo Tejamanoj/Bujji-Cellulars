@@ -4,11 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   Bell,
   Boxes,
   LayoutDashboard,
   LogOut,
   Package,
+  ReceiptIndianRupee,
   Settings,
   ShoppingCart,
   Store,
@@ -21,13 +23,15 @@ import { AdminSessionGuard } from "@/components/admin/AdminSessionGuard";
 import { clearAppBadgeSafely } from "@/lib/notifications/app-badge";
 
 const ADMIN_NAV = [
-  { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
-  { label: "Notifications", href: "/admin/notifications", icon: Bell },
+  { label: "Home", href: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "Quick Sale", href: "/admin/quick-sale", icon: ReceiptIndianRupee },
   { label: "Products", href: "/admin/products", icon: Package },
-  { label: "Inventory", href: "/admin/inventory", icon: Boxes },
-  { label: "Orders & UPI", href: "/admin/orders", icon: ShoppingCart },
+  { label: "Stock", href: "/admin/inventory", icon: Boxes },
+  { label: "Orders", href: "/admin/orders", icon: ShoppingCart },
   { label: "Repairs", href: "/admin/repairs", icon: Wrench },
   { label: "Customers", href: "/admin/customers", icon: Users },
+  { label: "Reports", href: "/admin/reports", icon: BarChart3 },
+  { label: "Alerts", href: "/admin/notifications", icon: Bell },
   { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
 

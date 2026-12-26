@@ -1,0 +1,49 @@
+name: Daily Encrypted Database Backup
+
+on:
+  schedule:
+    # 2:00 AM IST = 20:30 UTC (daily)
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+    inputs:
+      triggered_by:
+        description: "Optional admin user ID who triggered the manual backup"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bujji-db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install PostgreSQL client (pg_dump)
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Run encrypted pg_dump and upload to Google Drive
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+          BACKUP_CALLBACK_URL: ${{ secrets.BACKUP_CALLBACK_URL }}
+          BACKUP_CALLBACK_SECRET: ${{ secrets.BACKUP_CALLBACK_SECRET }}
+          BACKUP_TRIGGER_TYPE: ${{ github.event_name == 'workflow_dispatch' && 'MANUAL' || 'SCHEDULED' }}
+          BACKUP_TRIGGERED_BY_ID: ${{ inputs.triggered_by }}
+        run: node scripts/backup-db.mjs

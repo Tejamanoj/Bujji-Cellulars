@@ -41,12 +41,18 @@ const CATALOG_TTL_MS = 30_000;
 let cachedProducts: { data: ProductRecord[]; ts: number } | null = null;
 let cachedCategories: { data: CategoryRecord[]; ts: number } | null = null;
 let cachedSettings: { data: StoreSettingsRecord; ts: number } | null = null;
+let pendingProductsPromise: Promise<ProductRecord[]> | null = null;
+let pendingCategoriesPromise: Promise<CategoryRecord[]> | null = null;
+let pendingSettingsPromise: Promise<StoreSettingsRecord> | null = null;
 let lastExpirySweepTs = 0;
 
 export function invalidateCatalogCache() {
   cachedProducts = null;
   cachedCategories = null;
   cachedSettings = null;
+  pendingProductsPromise = null;
+  pendingCategoriesPromise = null;
+  pendingSettingsPromise = null;
 }
 
 /**
@@ -303,41 +309,74 @@ export async function getStoreSettings(): Promise<StoreSettingsRecord> {
   if (cachedSettings && now - cachedSettings.ts < 60_000) {
     return cachedSettings.data;
   }
+  if (pendingSettingsPromise) {
+    return pendingSettingsPromise;
+  }
 
-  let data: StoreSettingsRecord | null = null;
-  if (await isDatabaseAvailable()) {
-    const s = await prisma.storeSettings.findUnique({ where: { id: "default" } });
-    if (s) {
-      data = {
-        storeName: s.storeName,
-        upiId: s.upiId,
-        upiDisplayName: s.upiDisplayName,
-        upiEnabled: s.upiEnabled,
-        codEnabled: s.codEnabled,
-        paymentInstructions: s.paymentInstructions,
-        maxCodAmount: Number(s.maxCodAmount.toString()),
-        codFee: Number(s.codFee.toString()),
-        codEligibleLocations: s.codEligibleLocations,
-        instagramUrl: s.instagramUrl,
-        instagramEnabled: s.instagramEnabled,
-        facebookUrl: s.facebookUrl,
-        facebookEnabled: s.facebookEnabled,
-        youtubeUrl: s.youtubeUrl,
-        youtubeEnabled: s.youtubeEnabled,
-        freeDeliveryAbove: Number(s.freeDeliveryAbove.toString()),
-        standardDeliveryFee: Number(s.standardDeliveryFee.toString()),
-        storeAddress: s.storeAddress,
-        storePhone: s.storePhone,
-        storeEmail: s.storeEmail,
-      };
+  pendingSettingsPromise = (async () => {
+    let data: StoreSettingsRecord | null = null;
+    if (await isDatabaseAvailable()) {
+      const s = await prisma.storeSettings.findUnique({
+        where: { id: "default" },
+        select: {
+          storeName: true,
+          upiId: true,
+          upiDisplayName: true,
+          upiEnabled: true,
+          codEnabled: true,
+          paymentInstructions: true,
+          maxCodAmount: true,
+          codFee: true,
+          codEligibleLocations: true,
+          instagramUrl: true,
+          instagramEnabled: true,
+          facebookUrl: true,
+          facebookEnabled: true,
+          youtubeUrl: true,
+          youtubeEnabled: true,
+          freeDeliveryAbove: true,
+          standardDeliveryFee: true,
+          storeAddress: true,
+          storePhone: true,
+          storeEmail: true,
+        },
+      });
+      if (s) {
+        data = {
+          storeName: s.storeName,
+          upiId: s.upiId,
+          upiDisplayName: s.upiDisplayName,
+          upiEnabled: s.upiEnabled,
+          codEnabled: s.codEnabled,
+          paymentInstructions: s.paymentInstructions,
+          maxCodAmount: Number(s.maxCodAmount.toString()),
+          codFee: Number(s.codFee.toString()),
+          codEligibleLocations: s.codEligibleLocations,
+          instagramUrl: s.instagramUrl,
+          instagramEnabled: s.instagramEnabled,
+          facebookUrl: s.facebookUrl,
+          facebookEnabled: s.facebookEnabled,
+          youtubeUrl: s.youtubeUrl,
+          youtubeEnabled: s.youtubeEnabled,
+          freeDeliveryAbove: Number(s.freeDeliveryAbove.toString()),
+          standardDeliveryFee: Number(s.standardDeliveryFee.toString()),
+          storeAddress: s.storeAddress,
+          storePhone: s.storePhone,
+          storeEmail: s.storeEmail,
+        };
+      }
     }
-  }
-  if (!data) {
-    const db = await readLocalStore();
-    data = db.settings;
-  }
-  cachedSettings = { data, ts: now };
-  return data;
+    if (!data) {
+      const db = await readLocalStore();
+      data = db.settings;
+    }
+    cachedSettings = { data, ts: performance.now() };
+    return data;
+  })().finally(() => {
+    pendingSettingsPromise = null;
+  });
+
+  return pendingSettingsPromise;
 }
 
 export async function getCategories(): Promise<CategoryRecord[]> {
@@ -345,30 +384,39 @@ export async function getCategories(): Promise<CategoryRecord[]> {
   if (cachedCategories && now - cachedCategories.ts < CATALOG_TTL_MS) {
     return cachedCategories.data;
   }
-
-  let data: CategoryRecord[];
-  if (await isDatabaseAvailable()) {
-    const rows = await prisma.category.findMany({
-      where: { isActive: true },
-      orderBy: { sortOrder: "asc" },
-    });
-    data = rows.map((c) => ({
-      id: c.id,
-      name: c.name,
-      slug: c.slug,
-      description: c.description || "",
-      iconName: c.iconName,
-      sortOrder: c.sortOrder,
-      isActive: c.isActive,
-    }));
-  } else {
-    const db = await readLocalStore();
-    data = db.categories
-      .filter((c) => c.isActive)
-      .sort((a, b) => a.sortOrder - b.sortOrder);
+  if (pendingCategoriesPromise) {
+    return pendingCategoriesPromise;
   }
-  cachedCategories = { data, ts: now };
-  return data;
+
+  pendingCategoriesPromise = (async () => {
+    let data: CategoryRecord[];
+    if (await isDatabaseAvailable()) {
+      const rows = await prisma.category.findMany({
+        where: { isActive: true },
+        orderBy: { sortOrder: "asc" },
+      });
+      data = rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description || "",
+        iconName: c.iconName,
+        sortOrder: c.sortOrder,
+        isActive: c.isActive,
+      }));
+    } else {
+      const db = await readLocalStore();
+      data = db.categories
+        .filter((c) => c.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+    cachedCategories = { data, ts: performance.now() };
+    return data;
+  })().finally(() => {
+    pendingCategoriesPromise = null;
+  });
+
+  return pendingCategoriesPromise;
 }
 
 export async function listProducts(filters?: {
@@ -386,29 +434,120 @@ export async function listProducts(filters?: {
 
   if (!filters?.includeInactive && cachedProducts && now - cachedProducts.ts < CATALOG_TTL_MS) {
     list = cachedProducts.data;
+  } else if (!filters?.includeInactive && pendingProductsPromise) {
+    list = await pendingProductsPromise;
+  } else if (!filters?.includeInactive) {
+    pendingProductsPromise = (async () => {
+      let loaded: ProductRecord[];
+      if (await isDatabaseAvailable()) {
+        const rows = await prisma.product.findMany({
+          where: { isActive: true },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            model: true,
+            description: true,
+            specifications: true,
+            sellingPrice: true,
+            originalPrice: true,
+            warrantyInfo: true,
+            isFeatured: true,
+            isTrending: true,
+            isActive: true,
+            brand: { select: { name: true, slug: true } },
+            category: { select: { name: true, slug: true } },
+            images: {
+              orderBy: { sortOrder: "asc" },
+              select: { id: true, url: true, altText: true },
+            },
+            variants: {
+              where: { isActive: true },
+              select: {
+                id: true,
+                sku: true,
+                name: true,
+                colorName: true,
+                colorHex: true,
+                storageOrSpec: true,
+                priceOverride: true,
+                stockQuantity: true,
+              },
+            },
+            inventory: {
+              select: { stockQuantity: true, lowStockThreshold: true },
+            },
+            reviews: {
+              orderBy: { createdAt: "desc" },
+              take: 10,
+              select: {
+                id: true,
+                author: true,
+                rating: true,
+                title: true,
+                comment: true,
+                createdAt: true,
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        loaded = rows.map(mapPrismaProduct);
+      } else {
+        const db = await readLocalStore();
+        loaded = db.products.filter((p) => p.isActive);
+      }
+      cachedProducts = { data: loaded, ts: performance.now() };
+      return loaded;
+    })().finally(() => {
+      pendingProductsPromise = null;
+    });
+    list = await pendingProductsPromise;
   } else if (await isDatabaseAvailable()) {
     const rows = await prisma.product.findMany({
-      where: filters?.includeInactive ? {} : { isActive: true },
+      where: {},
       include: {
-        brand: true,
-        category: true,
-        images: { orderBy: { sortOrder: "asc" } },
-        variants: { where: { isActive: true } },
-        inventory: true,
-        reviews: { orderBy: { createdAt: "desc" } },
+        brand: { select: { name: true, slug: true } },
+        category: { select: { name: true, slug: true } },
+        images: {
+          orderBy: { sortOrder: "asc" },
+          select: { id: true, url: true, altText: true },
+        },
+        variants: {
+          where: { isActive: true },
+          select: {
+            id: true,
+            sku: true,
+            name: true,
+            colorName: true,
+            colorHex: true,
+            storageOrSpec: true,
+            priceOverride: true,
+            stockQuantity: true,
+          },
+        },
+        inventory: {
+          select: { stockQuantity: true, lowStockThreshold: true },
+        },
+        reviews: {
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          select: {
+            id: true,
+            author: true,
+            rating: true,
+            title: true,
+            comment: true,
+            createdAt: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     });
     list = rows.map(mapPrismaProduct);
-    if (!filters?.includeInactive) {
-      cachedProducts = { data: list, ts: now };
-    }
   } else {
     const db = await readLocalStore();
-    list = db.products.filter((p) => (filters?.includeInactive ? true : p.isActive));
-    if (!filters?.includeInactive) {
-      cachedProducts = { data: list, ts: now };
-    }
+    list = db.products;
   }
 
   if (filters?.search) {
@@ -2939,23 +3078,35 @@ export async function getAdminFullState(): Promise<{
   if (await isDatabaseAvailable()) {
     const [products, categories, orders, repairs, customizations, users, invTx, auditLogs] =
       await Promise.all([
-        listProducts({ includeInactive: false }),
+        listProducts({ includeInactive: true }),
         getCategories(),
         prisma.order.findMany({
-          include: { items: true, payment: true, coupon: true },
+          include: { items: true, payment: true, coupon: { select: { code: true } } },
           orderBy: { createdAt: "desc" },
+          take: 200,
         }),
         prisma.repairBooking.findMany({
           include: { statusHistory: { orderBy: { createdAt: "asc" } } },
           orderBy: { createdAt: "desc" },
+          take: 200,
         }),
         prisma.customization.findMany({
           include: { images: true },
           orderBy: { createdAt: "desc" },
+          take: 100,
         }),
         prisma.user.findMany({
-          include: { role: true },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            phone: true,
+            isActive: true,
+            createdAt: true,
+            role: { select: { name: true } },
+          },
           orderBy: { createdAt: "desc" },
+          take: 300,
         }),
         prisma.inventoryTransaction.findMany({
           include: { inventory: { include: { product: true } } },
@@ -3138,7 +3289,7 @@ export async function getAdminFullState(): Promise<{
   }
 
   const db = await readLocalStore();
-  const activeProducts = db.products.filter((p) => p.isActive);
+  const activeProducts = db.products;
   const customerUsers = db.users.filter((u) => u.role === "CUSTOMER");
 
   return {

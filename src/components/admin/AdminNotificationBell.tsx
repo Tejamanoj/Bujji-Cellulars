@@ -48,9 +48,13 @@ export function AdminNotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const prevUnreadRef = useRef<number | null>(null);
+  const lastPollTsRef = useRef<number>(0);
 
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async (force = false) => {
     if (document.visibilityState === "hidden") return;
+    const now = Date.now();
+    if (!force && now - lastPollTsRef.current < 45_000) return;
+    lastPollTsRef.current = now;
     try {
       const res = await fetch("/api/admin/notifications?limit=15", {
         cache: "no-store",
@@ -75,6 +79,11 @@ export function AdminNotificationBell() {
         playSoftChime();
       }
       prevUnreadRef.current = data.unreadCount;
+      try {
+        window.localStorage.setItem("bujji_admin_notif_polled_at", String(Date.now()));
+      } catch {
+        // Ignore storage errors
+      }
     } catch {
       // Ignore transient poll errors
     }
@@ -82,13 +91,20 @@ export function AdminNotificationBell() {
 
   useEffect(() => {
     const initialTimer = window.setTimeout(() => {
-      void loadNotifications();
+      void loadNotifications(true);
     }, 0);
-    // Lightweight 60s poll ONLY when tab is visible to conserve Netlify/Neon free-tier quota
+    // Lightweight 60s poll ONLY when tab is visible and no sibling tab polled recently
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void loadNotifications();
+      if (document.visibilityState !== "visible") return;
+      try {
+        const lastOther = Number(
+          window.localStorage.getItem("bujji_admin_notif_polled_at") || "0"
+        );
+        if (Date.now() - lastOther < 45_000) return;
+      } catch {
+        // Ignore storage errors
       }
+      void loadNotifications();
     }, 60_000);
     const onVis = () => {
       if (document.visibilityState === "visible") {

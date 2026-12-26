@@ -18,6 +18,7 @@ import {
 import type { ProductRecord } from "@/types/domain";
 import type { ProductSummary } from "@/types/store";
 import { formatINR } from "@/lib/utilities/cn";
+import { optimizeCloudinaryUrl } from "@/lib/utilities/cloudinary-url";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useCart } from "@/components/cart/CartProvider";
@@ -105,10 +106,11 @@ export function ProductDetailClient({
         <div className="lg:col-span-6 space-y-4">
           <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-8">
             <Image
-              src={
+              src={optimizeCloudinaryUrl(
                 product.images[selectedImageIdx]?.url ||
-                "/images/hero-smartphone.jpg"
-              }
+                  "/images/hero-smartphone.jpg",
+                960
+              )}
               alt={product.name}
               fill
               priority
@@ -131,9 +133,10 @@ export function ProductDetailClient({
                   }`}
                 >
                   <Image
-                    src={img.url}
+                    src={optimizeCloudinaryUrl(img.url, 160)}
                     alt={img.altText || product.name}
                     fill
+                    sizes="80px"
                     className="object-contain p-1"
                   />
                 </button>

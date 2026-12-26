@@ -3,15 +3,19 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
   Globe,
+  ImagePlus,
   Plus,
   Search,
   Sparkles,
   Trash2,
-  Upload,
 } from "lucide-react";
 import { useAdminState } from "@/components/admin/useAdminState";
 import {
@@ -43,11 +47,14 @@ export default function AdminProductsPage() {
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
   const [sellingPrice, setSellingPrice] = useState("");
+  const [purchasePrice, setPurchasePrice] = useState("");
   const [originalPrice, setOriginalPrice] = useState("");
   const [stockQuantity, setStockQuantity] = useState("5");
   const [warrantyInfo, setWarrantyInfo] = useState("1 Year Official Brand Warranty");
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("/images/hero-smartphone.jpg");
+  const [extraImages, setExtraImages] = useState<string[]>([]);
+  const [showPreview, setShowPreview] = useState(false);
   const [specs, setSpecs] = useState<Record<string, string>>({});
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -164,9 +171,48 @@ export default function AdminProductsPage() {
         setError(body.error || "Image upload failed.");
       } else {
         setImageUrl(body.url);
+        setExtraImages((prev) => (prev.includes(body.url!) ? prev : [body.url!, ...prev]));
       }
     } finally {
       setUploadingImage(false);
+    }
+  };
+
+  const handleDuplicateProduct = (p: NonNullable<typeof data>["products"][number]) => {
+    setCategorySlug(p.categorySlug);
+    setName(`${p.name} (Copy)`);
+    setBrand(p.brand);
+    setModel(`${p.model}-COPY`);
+    setSellingPrice(String(p.sellingPrice));
+    setOriginalPrice(p.originalPrice ? String(p.originalPrice) : "");
+    setStockQuantity(String(p.stockQuantity));
+    setWarrantyInfo(p.warrantyInfo);
+    setDescription(p.description);
+    setSpecs({ ...p.specifications });
+    const urls = p.images.map((i) => i.url);
+    if (urls.length > 0) {
+      setImageUrl(urls[0]);
+      setExtraImages(urls);
+    }
+    setMessage(`Copied "${p.name}". Edit price or model and tap Save & Publish.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleToggleVisibility = async (id: string, productName: string, currentlyActive: boolean) => {
+    if (currentlyActive) {
+      const ok = window.confirm(`Hide "${productName}" from customers? You can show it again anytime.`);
+      if (!ok) return;
+    }
+    const res = await fetch(`/api/admin/products/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive: !currentlyActive }),
+    });
+    if (res.ok) {
+      setMessage(currentlyActive ? `"${productName}" is now hidden from the shop.` : `"${productName}" is now visible in the shop.`);
+      await refresh();
+    } else {
+      setError("Could not change product visibility.");
     }
   };
 
@@ -182,8 +228,8 @@ export default function AdminProductsPage() {
     );
   }, [data, name, model]);
 
-  const handleAddProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitProduct = async (publishNow: boolean) => {
+    if (saving) return;
     setError("");
     setMessage("");
     setSaving(true);
@@ -207,17 +253,29 @@ export default function AdminProductsPage() {
           specifications: specs,
         }),
       });
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { product?: { id: string }; error?: string };
       if (!res.ok) {
-        setError(body.error || "Could not publish product.");
+        setError(body.error || "Could not save product.");
       } else {
-        setMessage("Product published to store!");
+        if (body.product?.id && (!publishNow || purchasePrice)) {
+          await fetch(`/api/admin/products/${body.product.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(!publishNow ? { isActive: false } : {}),
+              ...(purchasePrice ? { purchasePrice: Number(purchasePrice) } : {}),
+            }),
+          });
+        }
+        setMessage(publishNow ? "Product published to live shop!" : "Saved as draft (hidden from customers).");
         setName("");
         setModel("");
         setBrand("");
         setSellingPrice("");
+        setPurchasePrice("");
         setOriginalPrice("");
         setDescription("");
+        setExtraImages([]);
         setSpecs({});
         setSelectedSource("");
         setFinderQuery("");
@@ -226,6 +284,11 @@ export default function AdminProductsPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleAddProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitProduct(true);
   };
 
   const handleQuickUpdate = async (productId: string) => {
@@ -272,11 +335,16 @@ export default function AdminProductsPage() {
     }
   };
 
-  const handleDeleteProduct = async (id: string) => {
+  const handleDeleteProduct = async (id: string, productName: string) => {
+    const ok = window.confirm(`Hide "${productName}" from the shop? You can restore it anytime.`);
+    if (!ok) return;
     const res = await fetch(`/api/admin/products?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
-    if (res.ok) await refresh();
+    if (res.ok) {
+      setMessage(`"${productName}" hidden from shop.`);
+      await refresh();
+    }
   };
 
   const filteredProducts = useMemo(() => {
@@ -571,16 +639,14 @@ export default function AdminProductsPage() {
                   placeholder="Warranty details"
                   className="h-10 rounded-xl border border-[#E5E7EB] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
                 />
-                <label className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/40 bg-[#F4F6FA] px-3 text-xs font-medium text-[#2563EB]">
-                  <Upload className="h-3.5 w-3.5" />
-                  {uploadingImage ? "Uploading..." : "Upload Custom Photo"}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                  />
-                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={purchasePrice}
+                  onChange={(e) => setPurchasePrice(e.target.value)}
+                  placeholder="Buying Price ₹ (Private — hidden from customers)"
+                  className="h-10 rounded-xl border border-[#E5E7EB] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
                 <textarea
                   rows={2}
                   value={description}
@@ -592,22 +658,85 @@ export default function AdminProductsPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={imageUrl}
-                alt="Preview"
-                className="h-11 w-11 rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] object-contain p-1"
-              />
-              <span className="text-xs text-[#64748B]">
-                Selected image ready
-              </span>
+          {/* Direct Camera & Gallery Upload + Multiple Photos */}
+          <div className="space-y-2 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-white border border-[#E5E7EB] px-3 text-xs font-semibold text-[#111827] hover:border-[#2563EB]">
+                <Camera className="h-4 w-4 text-[#2563EB]" />
+                {uploadingImage ? "Uploading..." : "Take Photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+              </label>
+              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-white border border-[#E5E7EB] px-3 text-xs font-semibold text-[#111827] hover:border-[#2563EB]">
+                <ImagePlus className="h-4 w-4 text-[#2563EB]" />
+                Choose from Gallery
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowPreview((p) => !p)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white border border-[#E5E7EB] px-3 text-xs font-semibold text-[#2563EB] cursor-pointer"
+              >
+                <Eye className="h-4 w-4" />
+                {showPreview ? "Hide Preview" : "Preview"}
+              </button>
             </div>
+            {extraImages.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {extraImages.map((url) => (
+                  <button
+                    key={url}
+                    type="button"
+                    onClick={() => setImageUrl(url)}
+                    className={`relative h-12 w-12 overflow-hidden rounded-xl border bg-white p-1 cursor-pointer ${
+                      imageUrl === url ? "border-[#2563EB] ring-2 ring-[#2563EB]/25" : "border-[#E5E7EB]"
+                    }`}
+                    title="Tap to set as main photo"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={url} alt="Uploaded" className="h-full w-full object-contain" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
+          {showPreview && (
+            <div className="flex items-center gap-4 rounded-2xl border border-[#2563EB]/30 bg-white p-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={imageUrl} alt="Live preview" className="h-20 w-20 rounded-xl bg-[#F4F6FA] object-contain p-2" />
+              <div>
+                <p className="text-[11px] font-semibold uppercase text-[#2563EB]">{brand || "Brand"}</p>
+                <p className="text-base font-bold text-[#111827]">{name || "Product Name"}</p>
+                <p className="text-lg font-bold text-[#111827]">{sellingPrice ? formatINR(Number(sellingPrice)) : "₹0"}</p>
+                <p className="text-xs text-[#64748B]">{stockQuantity || 0} in stock</p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              disabled={saving}
+              onClick={() => void submitProduct(false)}
+            >
+              Save Draft
+            </Button>
             <Button type="submit" size="lg" disabled={saving}>
               <Plus className="h-4 w-4" />
-              {saving ? "Publishing..." : "Publish Product"}
+              {saving ? "Saving..." : "Save & Publish"}
             </Button>
           </div>
         </form>
@@ -677,28 +806,50 @@ export default function AdminProductsPage() {
                     <p className="text-xs text-[#64748B]">
                       {p.brand} &middot; {p.category}
                     </p>
-                    <Badge
-                      variant={
-                        p.stockQuantity === 0
-                          ? "neutral"
-                          : p.stockQuantity <= p.lowStockThreshold
-                          ? "blue"
-                          : "success"
-                      }
-                      className="mt-1"
-                    >
-                      {formatINR(p.sellingPrice)} &bull; {p.stockQuantity} in stock
-                    </Badge>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      <Badge
+                        variant={
+                          p.stockQuantity === 0
+                            ? "neutral"
+                            : p.stockQuantity <= p.lowStockThreshold
+                            ? "blue"
+                            : "success"
+                        }
+                      >
+                        {formatINR(p.sellingPrice)} &bull; {p.stockQuantity} in stock
+                      </Badge>
+                      {!p.isActive && <Badge variant="neutral">Hidden / Draft</Badge>}
+                    </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteProduct(p.id)}
-                  aria-label={`Archive ${p.name}`}
-                  className="rounded-lg p-2 text-[#64748B] hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleDuplicateProduct(p)}
+                    title="Duplicate product"
+                    aria-label={`Duplicate ${p.name}`}
+                    className="rounded-lg p-2 text-[#64748B] hover:bg-[#EFF6FF] hover:text-[#2563EB] cursor-pointer"
+                  >
+                    <Copy className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleVisibility(p.id, p.name, p.isActive)}
+                    title={p.isActive ? "Hide product" : "Show product again"}
+                    aria-label={p.isActive ? `Hide ${p.name}` : `Show ${p.name}`}
+                    className="rounded-lg p-2 text-[#64748B] hover:bg-[#EFF6FF] hover:text-[#2563EB] cursor-pointer"
+                  >
+                    {p.isActive ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteProduct(p.id, p.name)}
+                    aria-label={`Archive ${p.name}`}
+                    className="rounded-lg p-2 text-[#64748B] hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2 border-t border-[#E5E7EB] pt-3">

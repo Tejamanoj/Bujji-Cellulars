@@ -10,6 +10,8 @@ datasource db {
 enum RoleType {
   CUSTOMER
   ADMIN
+  SHOP_OWNER
+  SUPER_ADMIN
 }
 
 enum FulfillmentType {
@@ -196,6 +198,7 @@ model Product {
   specifications     Json
   sellingPrice       Decimal          @db.Decimal(12, 2)
   originalPrice      Decimal?         @db.Decimal(12, 2)
+  purchasePrice      Decimal?         @db.Decimal(12, 2)
   warrantyInfo       String
   availabilityStatus String           @default("IN_STOCK")
   isFeatured         Boolean          @default(false)
@@ -429,8 +432,13 @@ model RepairBooking {
   diagnosisNotes   String?
   estimatedCost    Decimal?              @db.Decimal(12, 2)
   finalCost        Decimal?              @db.Decimal(12, 2)
+  source           String                @default("ONLINE")
+  advancePaid      Decimal               @default(0) @db.Decimal(12, 2)
+  balancePaid      Decimal               @default(0) @db.Decimal(12, 2)
+  deliveredAt      DateTime?
   customerApproved Boolean               @default(false)
   statusHistory    RepairStatusHistory[]
+  payments         RepairPayment[]
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
 
@@ -530,6 +538,10 @@ model StoreSettings {
   storePhone           String   @default("+91 98765 43210")
   storeEmail           String   @default("support@bujjicellulars.in")
   adminSessionTimeoutMinutes Int @default(30)
+  paymentScreenshotRetentionDays Int @default(180)
+  repairPhotoRetentionDays Int @default(180)
+  backupRetentionDailyDays Int @default(30)
+  backupRetentionMonthlyMonths Int @default(12)
   updatedAt            DateTime @updatedAt
 }
 
@@ -639,4 +651,87 @@ model AdminPushSubscription {
   lastUsedAt                DateTime?
 
   @@index([userId, isActive])
+}
+
+model BackupRun {
+  id              String    @id @default(cuid())
+  triggerType     String
+  status          String
+  retentionTier   String    @default("DAILY")
+  storageProvider String    @default("GOOGLE_DRIVE")
+  externalFileId  String?
+  fileName        String?
+  sizeBytes       Int?
+  checksumSha256  String?
+  encryptionAlg   String    @default("AES-256-GCM")
+  verifiedRestore Boolean   @default(false)
+  errorMessage    String?
+  triggeredById   String?
+  startedAt       DateTime  @default(now())
+  completedAt     DateTime?
+
+  @@index([status, startedAt])
+  @@index([retentionTier, startedAt])
+}
+
+model StorageAlertState {
+  id               String    @id @default(cuid())
+  provider         String
+  thresholdPercent Int
+  lastUsedBytes    BigInt
+  limitBytes       BigInt
+  alertedAt        DateTime  @default(now())
+  resolvedAt       DateTime?
+
+  @@unique([provider, thresholdPercent])
+}
+
+model RepairPayment {
+  id              String        @id @default(cuid())
+  repairBookingId String
+  repairBooking   RepairBooking @relation(fields: [repairBookingId], references: [id], onDelete: Restrict)
+  idempotencyKey  String?       @unique
+  amount          Decimal       @db.Decimal(12, 2)
+  method          String        // CASH | UPI | CARD_AT_STORE
+  kind            String        // ADVANCE | BALANCE | REFUND
+  note            String?
+  recordedById    String?
+  createdAt       DateTime      @default(now())
+
+  @@index([repairBookingId, createdAt])
+}
+
+model QuickSale {
+  id             String          @id @default(cuid())
+  billNumber     String          @unique
+  idempotencyKey String?         @unique
+  customerName   String?
+  customerPhone  String?
+  paymentMethod  String          // CASH | UPI | CARD_AT_STORE
+  subtotal       Decimal         @db.Decimal(12, 2)
+  discount       Decimal         @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal         @db.Decimal(12, 2)
+  amountPaid     Decimal         @db.Decimal(12, 2)
+  notes          String?
+  soldById       String?
+  items          QuickSaleItem[]
+  createdAt      DateTime        @default(now())
+
+  @@index([createdAt])
+  @@index([paymentMethod])
+}
+
+model QuickSaleItem {
+  id                    String    @id @default(cuid())
+  quickSaleId           String
+  quickSale             QuickSale @relation(fields: [quickSaleId], references: [id], onDelete: Restrict)
+  productId             String
+  productName           String
+  quantity              Int
+  unitPrice             Decimal   @db.Decimal(12, 2)
+  purchasePriceSnapshot Decimal?  @db.Decimal(12, 2)
+  totalPrice            Decimal   @db.Decimal(12, 2)
+
+  @@index([quickSaleId])
+  @@index([productId])
 }

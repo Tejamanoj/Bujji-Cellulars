@@ -1,0 +1,51 @@
+name: Weekly Isolated Backup Restore Verification
+
+on:
+  schedule:
+    # Every Sunday at 3:00 AM IST = Saturday 21:30 UTC
+    - cron: "30 21 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bujji_restore_verify
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ephemeral_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install PostgreSQL client (pg_restore & psql)
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Download, decrypt and restore into ephemeral local Postgres
+        env:
+          VERIFY_RESTORE_DATABASE_URL: postgresql://postgres:ephemeral_ci_password@127.0.0.1:5432/bujji_restore_verify
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: node scripts/verify-restore.mjs

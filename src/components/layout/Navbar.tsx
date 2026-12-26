@@ -1,12 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { Menu, Search, ShieldCheck, ShoppingBag, User } from "lucide-react";
-import { SearchModal } from "@/components/navigation/SearchModal";
-import { MobileMenu } from "@/components/navigation/MobileMenu";
 import { useCart } from "@/components/cart/CartProvider";
+
+const SearchModal = dynamic(
+  () => import("@/components/navigation/SearchModal").then((m) => m.SearchModal),
+  { ssr: false }
+);
+
+const MobileMenu = dynamic(
+  () => import("@/components/navigation/MobileMenu").then((m) => m.MobileMenu),
+  { ssr: false }
+);
 
 const NAV_LINKS = [
   { label: "Smartphones", href: "/shop?category=smartphones" },
@@ -23,7 +32,7 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full border-b border-[#E5E7EB] bg-white/90 backdrop-blur-md">
+      <header className="sticky top-0 z-40 w-full border-b border-[#E5E7EB] bg-white/95 sm:bg-white/90 sm:backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
           {/* Brand Logo */}
           <Link
@@ -116,12 +125,16 @@ export function Navbar() {
         </div>
       </header>
 
-      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
-      <MobileMenu
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        navLinks={NAV_LINKS}
-      />
+      {searchOpen && (
+        <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      )}
+      {mobileOpen && (
+        <MobileMenu
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          navLinks={NAV_LINKS}
+        />
+      )}
     </>
   );
 }

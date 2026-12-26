@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Star, ShoppingBag, Plus } from "lucide-react";
 import type { ProductSummary } from "@/types/store";
 import { formatINR } from "@/lib/utilities/cn";
+import { optimizeCloudinaryUrl } from "@/lib/utilities/cloudinary-url";
 import { HoverLiftCard } from "@/components/ui/MotionPrimitives";
 import { Badge } from "@/components/ui/Badge";
 import { useCart } from "@/components/cart/CartProvider";
@@ -55,7 +56,7 @@ export function ProductCard({ product }: ProductCardProps) {
         </div>
 
         <Image
-          src={product.image}
+          src={optimizeCloudinaryUrl(product.image, 480)}
           alt={product.name}
           fill
           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"

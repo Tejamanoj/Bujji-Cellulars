@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { clearSessionCookie, requireAdmin } from "@/lib/auth";
+import {
+  clearSessionCookie,
+  invalidateAdminTimeoutCache,
+  requireAdmin,
+} from "@/lib/auth";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
 import {
   ALLOWED_SESSION_TIMEOUT_MINUTES,
@@ -162,6 +166,7 @@ export async function PATCH(req: Request) {
       }),
     ]);
 
+    invalidateAdminTimeoutCache();
     return NextResponse.json({ timeoutMinutes }, { headers: NO_STORE });
   } catch (error) {
     return handleApiError(error);
