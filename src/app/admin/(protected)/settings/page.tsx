@@ -14,6 +14,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { AdminNotificationAndSessionSettings } from "@/components/admin/AdminNotificationAndSessionSettings";
 import type { StoreSettingsRecord } from "@/types/domain";
 
 export default function AdminSettingsPage() {
@@ -727,6 +728,9 @@ export default function AdminSettingsPage() {
           </p>
         )}
       </div>
+
+      {/* Notification Settings & Session Management */}
+      <AdminNotificationAndSessionSettings />
 
       {/* On-Demand Inventory Reservation Cleanup */}
       <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-3">

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bell,
   Boxes,
   LayoutDashboard,
   LogOut,
@@ -15,9 +16,12 @@ import {
   Wrench,
 } from "lucide-react";
 import { clearAdminClientCache } from "@/components/admin/useAdminState";
+import { AdminNotificationBell } from "@/components/admin/AdminNotificationBell";
+import { AdminSessionGuard } from "@/components/admin/AdminSessionGuard";
 
 const ADMIN_NAV = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "Notifications", href: "/admin/notifications", icon: Bell },
   { label: "Products", href: "/admin/products", icon: Package },
   { label: "Inventory", href: "/admin/inventory", icon: Boxes },
   { label: "Orders & UPI", href: "/admin/orders", icon: ShoppingCart },
@@ -36,27 +40,46 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = async () => {
     clearAdminClientCache();
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/admin/login");
+    let endpoint: string | undefined;
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager.getSubscription();
+        endpoint = sub?.endpoint;
+      }
+    } catch {
+      // Ignore push lookup errors during logout
+    }
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(endpoint ? { endpoint } : {}),
+    });
+    router.replace("/admin/login");
   };
 
   return (
     <div className="min-h-screen bg-[#F4F6FA] flex flex-col lg:flex-row">
       {/* Sidebar */}
       <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#E5E7EB] bg-white flex flex-col">
-        <div className="flex h-16 items-center gap-2.5 border-b border-[#E5E7EB] px-5">
-          <div className="relative h-9 w-9 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-            <Image
-              src="/images/bujji-logo.jpg"
-              alt="Bujji Cellulars Logo"
-              fill
-              sizes="36px"
-              className="object-contain p-0.5"
-            />
+        <div className="flex h-16 items-center justify-between gap-2.5 border-b border-[#E5E7EB] px-5">
+          <div className="flex items-center gap-2.5">
+            <div className="relative h-9 w-9 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+              <Image
+                src="/images/bujji-logo.jpg"
+                alt="Bujji Cellulars Logo"
+                fill
+                sizes="36px"
+                className="object-contain p-0.5"
+              />
+            </div>
+            <div className="leading-none">
+              <p className="text-sm font-bold text-[#111827]">Bujji Admin</p>
+              <p className="text-[11px] text-[#64748B]">Management Portal</p>
+            </div>
           </div>
-          <div className="leading-none">
-            <p className="text-sm font-bold text-[#111827]">Bujji Admin</p>
-            <p className="text-[11px] text-[#64748B]">Management Portal</p>
+          <div className="lg:hidden">
+            <AdminNotificationBell />
           </div>
         </div>
 
@@ -101,7 +124,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">{children}</div>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="hidden lg:flex h-16 items-center justify-end border-b border-[#E5E7EB] bg-white px-8">
+          <AdminNotificationBell />
+        </div>
+        <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">{children}</div>
+      </div>
+      <AdminSessionGuard />
     </div>
   );
 }

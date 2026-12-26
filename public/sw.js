@@ -1,4 +1,4 @@
-const CACHE_NAME = "bujji-cellulars-v2";
+const CACHE_NAME = "bujji-cellulars-v3";
 const OFFLINE_URL = "/offline";
 
 const PRECACHE_ASSETS = [
@@ -107,4 +107,65 @@ self.addEventListener("fetch", (event) => {
       })
     );
   }
+});
+
+// Standards-based Web Push handler (generic privacy-safe lock-screen alerts only)
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "Bujji Cellulars Admin",
+    body: "You have a new store alert. Sign in to view details.",
+    url: "/admin/notifications",
+    tag: "bujji-admin",
+  };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = {
+        title: String(parsed.title || payload.title),
+        body: String(parsed.body || payload.body),
+        url:
+          typeof parsed.url === "string" && parsed.url.startsWith("/admin")
+            ? parsed.url
+            : "/admin/notifications",
+        tag: String(parsed.tag || payload.tag),
+      };
+    } catch {
+      // Fallback to generic payload
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: payload.tag,
+      renotify: true,
+      data: { url: payload.url },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const rawUrl = event.notification?.data?.url;
+  const targetUrl =
+    typeof rawUrl === "string" && rawUrl.startsWith("/admin")
+      ? rawUrl
+      : "/admin/notifications";
+
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client && client.url.includes("/admin")) {
+          if ("navigate" in client) client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
 });

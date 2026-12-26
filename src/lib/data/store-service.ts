@@ -15,6 +15,7 @@ import { hashPassword, verifyPassword } from "@/lib/auth";
 import { HttpError } from "@/lib/api-helpers";
 import { mutateLocalStore, readLocalStore } from "@/lib/data/local-store";
 import { normalizeUpiReference } from "@/lib/validations/schemas";
+import { emitAdminNotification } from "@/lib/notifications/admin-notify";
 import type {
   AuditLogRecord,
   CategoryRecord,
@@ -153,6 +154,23 @@ export async function releaseExpiredReservations(
         details: { paymentId: claim.id, ageHours: 48 },
       },
     });
+  }
+
+  // Retention policy: prune old admin notifications (>60d) and expired sessions (>7d)
+  // to keep Neon Free storage lean. Non-blocking so cleanup errors never abort.
+  try {
+    const notifCutoff = new Date(Date.now() - 60 * 24 * 60 * 60_000);
+    const sessionCutoff = new Date(Date.now() - 7 * 24 * 60 * 60_000);
+    await Promise.all([
+      prisma.adminNotification.deleteMany({
+        where: { createdAt: { lt: notifCutoff } },
+      }),
+      prisma.adminSession.deleteMany({
+        where: { expiresAt: { lt: sessionCutoff } },
+      }),
+    ]);
+  } catch {
+    // Ignore if tables are not yet migrated
   }
 
   return releasedCount;
@@ -1177,6 +1195,22 @@ export async function placeOrderTransaction(
       };
     }, { maxWait: 10_000, timeout: 15_000 });
     invalidateCatalogCache();
+    void emitAdminNotification({
+      category: paymentMethod === "CASH_ON_DELIVERY" ? "COD_ORDER" : "ORDER",
+      title:
+        paymentMethod === "CASH_ON_DELIVERY"
+          ? `New COD Order ${result.orderNumber}`
+          : `New Order ${result.orderNumber}`,
+      message: `${result.items.length} item(s) • ₹${result.totalAmount.toLocaleString("en-IN")}`,
+      genericTitle:
+        paymentMethod === "CASH_ON_DELIVERY"
+          ? "New COD Order"
+          : "New Product Order",
+      genericBody: "A new order was placed. Sign in to review details.",
+      referenceId: result.orderNumber,
+      targetUrl: "/admin/orders",
+      dedupeKey: `order:${result.id}`,
+    });
     return result;
   }
 
@@ -1320,6 +1354,16 @@ export async function requestOrderCancellation(
       },
       include: { items: true, payment: true, coupon: true },
     });
+    void emitAdminNotification({
+      category: "CANCELLATION",
+      title: `Cancellation Requested: ${updated.orderNumber}`,
+      message: reason || "Customer requested order cancellation.",
+      genericTitle: "Order Cancellation Request",
+      genericBody: "A cancellation request was submitted. Sign in to review.",
+      referenceId: updated.orderNumber,
+      targetUrl: "/admin/orders",
+      dedupeKey: `cancel-req:${updated.id}`,
+    });
     return {
       ...updated,
       shippingAddress: (updated.shippingAddress as Record<string, string>) || null,
@@ -1443,6 +1487,7 @@ export async function submitOrderPaymentProof(
       },
     ];
 
+    const wasRejected = order.payment.status === PaymentStatus.REJECTED;
     await tx.payment.update({
       where: { id: order.payment.id },
       data: {
@@ -1468,7 +1513,7 @@ export async function submitOrderPaymentProof(
       },
     });
 
-    return { kind: "OK" as const };
+    return { kind: "OK" as const, wasRejected };
   });
 
   if (txResult.kind === "NOT_FOUND") throw new HttpError("Order not found.", 404);
@@ -1485,6 +1530,22 @@ export async function submitOrderPaymentProof(
       409
     );
   }
+  void emitAdminNotification({
+    category: txResult.wasRejected ? "PAYMENT_RESUBMIT" : "PAYMENT_PROOF",
+    title: txResult.wasRejected
+      ? "Payment Proof Resubmitted"
+      : "Payment Screenshot Submitted",
+    message: normalizedRef
+      ? `Proof uploaded for order ${orderId} (UTR provided).`
+      : `Proof uploaded for order ${orderId}.`,
+    genericTitle: txResult.wasRejected
+      ? "Payment Proof Resubmitted"
+      : "Payment Proof Submitted",
+    genericBody: "A payment screenshot awaits verification. Sign in to review.",
+    referenceId: orderId,
+    targetUrl: "/admin/orders",
+    dedupeKey: `proof:${orderId}:${Date.now()}`,
+  });
   return { ok: true };
 }
 
@@ -1825,6 +1886,29 @@ export async function verifyOrderPaymentAdmin(
         "Order state changed concurrently. Please refresh and try again.",
         409
       );
+    }
+    if (action === "UNDER_INVESTIGATION") {
+      void emitAdminNotification({
+        category: "INVESTIGATION",
+        title: `Payment Under Investigation`,
+        message: notes || `Order ${orderId} marked under bank investigation.`,
+        genericTitle: "Payment Investigation",
+        genericBody: "A payment has been marked under investigation.",
+        referenceId: orderId,
+        targetUrl: "/admin/orders",
+        dedupeKey: `investigation:${orderId}:${Date.now()}`,
+      });
+    } else if (action === "REFUND_REQUIRED" || action === "REFUNDED") {
+      void emitAdminNotification({
+        category: "REFUND",
+        title: action === "REFUND_REQUIRED" ? "Refund Required" : "Manual Refund Recorded",
+        message: extra?.refundReason || extra?.refundReference || `Order ${orderId} refund update.`,
+        genericTitle: "Refund Status Update",
+        genericBody: "An order refund status was updated. Sign in to review.",
+        referenceId: orderId,
+        targetUrl: "/admin/orders",
+        dedupeKey: `refund:${orderId}:${action}`,
+      });
     }
     return { ok: true };
   }
@@ -2217,12 +2301,38 @@ export async function adjustInventoryAdmin(
             },
           },
         });
-        return { stockQuantity: newBalance };
+        return {
+          stockQuantity: newBalance,
+          lowStockThreshold: invRow.lowStockThreshold,
+        };
       },
       { maxWait: 10_000, timeout: 15_000 }
     );
     invalidateCatalogCache();
-    return result;
+    if (result.stockQuantity === 0) {
+      void emitAdminNotification({
+        category: "OUT_OF_STOCK",
+        title: "Product Out of Stock",
+        message: `Product ${input.productId} reached 0 stock (${input.reason}).`,
+        genericTitle: "Out of Stock Alert",
+        genericBody: "A product is now out of stock. Sign in to restock.",
+        referenceId: input.productId,
+        targetUrl: "/admin/inventory",
+        dedupeKey: `oos:${input.productId}:${new Date().toISOString().slice(0, 13)}`,
+      });
+    } else if (result.stockQuantity <= result.lowStockThreshold) {
+      void emitAdminNotification({
+        category: "LOW_STOCK",
+        title: "Low Stock Alert",
+        message: `Product ${input.productId} has ${result.stockQuantity} unit(s) left.`,
+        genericTitle: "Low Stock Alert",
+        genericBody: "A product is running low on stock. Sign in to review.",
+        referenceId: input.productId,
+        targetUrl: "/admin/inventory",
+        dedupeKey: `low:${input.productId}:${new Date().toISOString().slice(0, 13)}`,
+      });
+    }
+    return { stockQuantity: result.stockQuantity };
   }
 
   return mutateLocalStore((db) => {
@@ -2298,6 +2408,17 @@ export async function bookRepair(
         },
       },
       include: { statusHistory: { orderBy: { createdAt: "asc" } } },
+    });
+
+    void emitAdminNotification({
+      category: "REPAIR",
+      title: `New Repair Booking ${created.referenceNumber}`,
+      message: `${created.mobileBrand} ${created.deviceModel} • ${created.repairCategory.replace(/_/g, " ")}`,
+      genericTitle: "New Repair Booking",
+      genericBody: "A new device repair request was submitted. Sign in to view.",
+      referenceId: created.referenceNumber,
+      targetUrl: "/admin/repairs",
+      dedupeKey: `repair:${created.id}`,
     });
 
     return {

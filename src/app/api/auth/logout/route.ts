@@ -1,7 +1,38 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie } from "@/lib/auth";
+import { clearSessionCookie, getSessionUser } from "@/lib/auth";
+import { isDatabaseAvailable, prisma } from "@/lib/db";
 
-export async function POST() {
+export async function POST(req: Request) {
+  try {
+    const body = (await req.json().catch(() => ({}))) as { endpoint?: string };
+    const user = await getSessionUser();
+    if (user?.role === "ADMIN" && (await isDatabaseAvailable())) {
+      if (user.jti) {
+        await prisma.adminSession.updateMany({
+          where: { jti: user.jti, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      // Remove push subscription on explicit logout unless the admin opted in to
+      // keeping generic alerts on that explicitly trusted device.
+      if (typeof body.endpoint === "string" && body.endpoint.trim()) {
+        await prisma.adminPushSubscription.updateMany({
+          where: {
+            userId: user.userId,
+            endpoint: body.endpoint.trim(),
+            allowGenericWhenLoggedOut: false,
+            isActive: true,
+          },
+          data: { isActive: false },
+        });
+      }
+    }
+  } catch {
+    // Always clear cookie even if DB revoke fails
+  }
   await clearSessionCookie();
-  return NextResponse.json({ ok: true });
+  return NextResponse.json(
+    { ok: true },
+    { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+  );
 }

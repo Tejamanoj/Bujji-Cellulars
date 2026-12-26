@@ -8,6 +8,7 @@ import {
 import { isDatabaseAvailable, prisma } from "@/lib/db";
 import { hashRecoveryCode, verifyTotpToken } from "@/lib/security/totp";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { emitAdminNotification } from "@/lib/notifications/admin-notify";
 import { handleApiError } from "@/lib/api-helpers";
 
 const verifySchema = z.object({
@@ -115,6 +116,15 @@ export async function POST(req: Request) {
     }
 
     if (!verified) {
+      void emitAdminNotification({
+        category: "SECURITY",
+        title: "Failed Admin MFA Attempt",
+        message: "An invalid authenticator or recovery code was submitted.",
+        genericTitle: "Admin Security Alert",
+        genericBody: "Suspicious admin sign-in activity detected. Sign in to review.",
+        targetUrl: "/admin/settings",
+        dedupeKey: `sec-mfa:${dbUser.id}:${Math.floor(Date.now() / 60_000)}`,
+      });
       return NextResponse.json(
         { error: "Invalid authenticator or recovery code." },
         { status: 401 }
