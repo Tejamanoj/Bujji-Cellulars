@@ -180,12 +180,31 @@ export default function AccountPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        mfaRequired?: boolean;
+        user?: { role?: string };
+      };
       if (!res.ok) {
         setAuthError(data.error || "Authentication failed.");
-      } else {
-        setPassword("");
+        return;
+      }
+      setPassword("");
+      if (data.mfaRequired) {
+        window.location.replace("/admin/login?step=verify");
+        return;
+      }
+      if (authTab === "register") {
         await loadAccount();
+        return;
+      }
+      const role = data.user?.role;
+      if (role === "CUSTOMER") {
+        window.location.replace("/");
+      } else if (role && ["ADMIN", "SHOP_OWNER", "SUPER_ADMIN"].includes(role)) {
+        window.location.replace("/admin/dashboard");
+      } else {
+        setAuthError("Could not confirm your account. Please sign in again.");
       }
     } catch {
       setAuthError("Network error. Please try again.");

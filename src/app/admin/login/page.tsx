@@ -1,19 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, Eye, EyeOff, ArrowRight, LoaderCircle } from "lucide-react";
 import styles from "../../(store)/account/login.module.css";
 import { Button } from "@/components/ui/Button";
 
 export default function AdminLoginPage() {
-  const router = useRouter();
+  return (
+    <Suspense fallback={<p role="status" className="p-8 text-center">Loading sign-in…</p>}>
+      <AdminLoginForm />
+    </Suspense>
+  );
+}
+
+function AdminLoginForm() {
+  const params = useSearchParams();
   const [email, setEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [password, setPassword] = useState("");
-  const [mfaStep, setMfaStep] = useState(false);
+  // This flag only opens the form. The server verifies the challenge cookie and code.
+  const [mfaStep, setMfaStep] = useState(params.get("step") === "verify");
   const [mfaCode, setMfaCode] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -37,7 +46,7 @@ export default function AdminLoginPage() {
           setError(data.error || "Invalid authenticator or recovery code.");
           return;
         }
-        router.push("/admin/dashboard");
+        window.location.replace("/admin/dashboard");
         return;
       }
 
@@ -65,7 +74,7 @@ export default function AdminLoginPage() {
         setError("This account does not have administrator privileges.");
         return;
       }
-      router.push("/admin/dashboard");
+      window.location.replace("/admin/dashboard");
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -109,6 +118,8 @@ export default function AdminLoginPage() {
               <button
                 type="button"
                 onClick={() => {
+                  window.history.replaceState(null, "", "/admin/login");
+                  setMfaCode("");
                   setMfaStep(false);
                   setError("");
                 }}
