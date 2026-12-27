@@ -1,3 +1,4 @@
+import { phoneConflict, phoneFormatError } from "@/lib/registration-phone";
 import { NextResponse } from "next/server";
 import { setSessionCookie } from "@/lib/auth";
 import { registerSchema } from "@/lib/validations/schemas";
@@ -23,6 +24,10 @@ export async function POST(req: Request) {
     await setSessionCookie(user);
     return NextResponse.json({ user }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && (error.message === phoneConflict || error.message === phoneFormatError)) {
+      return NextResponse.json({ field: "phone", error: error.message },
+        { status: error.message === phoneConflict ? 409 : 400 });
+    }
     return handleApiError(error);
   }
 }

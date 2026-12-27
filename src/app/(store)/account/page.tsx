@@ -1,5 +1,6 @@
 "use client";
 
+import { registrationPhone, phoneFormatError } from "@/lib/registration-phone";
 import AddressBook from "./AddressBook";
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
@@ -48,6 +49,7 @@ export default function AccountPage() {
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [phone, setPhone] = useState("");
   const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState("");
@@ -176,6 +178,11 @@ export default function AccountPage() {
   const authenticate = async (credential?: string) => {
     if (submitting) return;
     setAuthError("");
+    if (!credential && authTab === "register" && !registrationPhone(phone)) {
+      setPhoneError(phoneFormatError);
+      document.getElementById("customer-tel")?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       const endpoint = credential ? "/api/auth/google" :
@@ -192,11 +199,17 @@ export default function AccountPage() {
       });
       const data = (await res.json()) as {
         error?: string;
+        field?: string;
         mfaRequired?: boolean;
         created?: boolean;
         user?: { role?: string };
       };
       if (!res.ok) {
+        if (data.field === "phone" && data.error) {
+          setPhoneError(data.error);
+          document.getElementById("customer-tel")?.focus();
+          return;
+        }
         setAuthError(data.error || "Authentication failed.");
         return;
       }
@@ -318,6 +331,7 @@ export default function AccountPage() {
               <button key={tab} type="button" aria-pressed={authTab === tab}
                 disabled={submitting}
                 onClick={() => {
+                  setPhoneError("");
                   setAuthTab(tab);
                   setAuthError("");
                   setVisible(false);
@@ -354,10 +368,16 @@ export default function AccountPage() {
                     id="customer-tel" autoComplete="tel" type="tel"
                     required
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    readOnly={submitting}
+                    maxLength={32}
+                    aria-invalid={!!phoneError}
+                    aria-describedby={phoneError ? "customer-phone-error" : undefined}
+                    onBlur={() => { if (phone && !registrationPhone(phone)) setPhoneError(phoneFormatError); }}
+                    onChange={(e) => { setPhone(e.target.value); setPhoneError(""); }}
                     placeholder="10-digit mobile number"
                     className="h-12 w-full rounded-lg border border-slate-300 px-3 text-base focus:border-[#2563EB] focus:outline-none"
                   />
+                  {phoneError && <p id="customer-phone-error" role="alert" className="mt-1 text-sm text-red-700">{phoneError}</p>}
                 </div>
               </div>
             )}

@@ -14,6 +14,7 @@ import {
 } from "@prisma/client";
 import { isDatabaseAvailable, prisma } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/auth";
+import { phoneConflict, phoneFormatError, registrationPhone } from "@/lib/registration-phone";
 import { HttpError } from "@/lib/api-helpers";
 import { mutateLocalStore, readLocalStore } from "@/lib/data/local-store";
 import { normalizeUpiReference } from "@/lib/validations/schemas";
@@ -701,29 +702,43 @@ export async function registerCustomer(input: {
   password: string;
 }) {
   const normalized = input.email.trim().toLowerCase();
+  const phone = registrationPhone(input.phone);
+  if (!phone) throw new HttpError(phoneFormatError, 400);
   const passwordHash = await hashPassword(input.password);
 
   if (await isDatabaseAvailable()) {
-    const existing = await prisma.user.findUnique({ where: { email: normalized } });
-    if (existing) {
-      throw new Error("An account with this email already exists.");
-    }
-    const role = await prisma.role.upsert({
-      where: { name: RoleType.CUSTOMER },
-      update: {},
-      create: { name: RoleType.CUSTOMER, description: "Customer role" },
-    });
-    const created = await prisma.user.create({
-      data: {
-        name: input.name,
-        email: normalized,
-        phone: input.phone,
-        passwordHash,
-        roleId: role.id,
-        customerProfile: { create: {} },
-      },
-      include: { role: true },
-    });
+    const created = await prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({ where: { email: normalized } });
+      if (existing) {
+        throw new Error("An account with this email already exists.");
+      }
+      // Serialize registrations for the same canonical number before checking legacy formats.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(CAST(${phone} AS bigint))`;
+      const [match] = await tx.$queryRaw<{ taken: boolean }[]>`
+        SELECT EXISTS (
+          SELECT 1 FROM "User"
+          WHERE regexp_replace("phone", '[^0-9]', '', 'g')
+            IN (${phone}, ${"91" + phone}, ${"0" + phone})
+        ) AS taken
+      `;
+      if (match.taken) throw new HttpError(phoneConflict, 409);
+      const role = await tx.role.upsert({
+        where: { name: RoleType.CUSTOMER },
+        update: {},
+        create: { name: RoleType.CUSTOMER, description: "Customer role" },
+      });
+      return tx.user.create({
+        data: {
+          name: input.name,
+          email: normalized,
+          phone,
+          passwordHash,
+          roleId: role.id,
+          customerProfile: { create: {} },
+        },
+        include: { role: true },
+      });
+    }, { isolationLevel: "ReadCommitted", timeout: 15000 });
     return {
       userId: created.id,
       email: created.email,
@@ -732,17 +747,23 @@ export async function registerCustomer(input: {
     };
   }
 
+  if (process.env.DATABASE_URL || process.env.NODE_ENV === "production") {
+    throw new HttpError("Registration unavailable. Please retry shortly.", 503);
+  }
   return mutateLocalStore((db) => {
     const existing = db.users.find((u) => u.email === normalized);
     if (existing) {
       throw new Error("An account with this email already exists.");
+    }
+    if (db.users.some(u => registrationPhone(u.phone ?? "") === phone)) {
+      throw new HttpError(phoneConflict, 409);
     }
     const userId = `user-${crypto.randomUUID().slice(0, 8)}`;
     db.users.push({
       id: userId,
       name: input.name,
       email: normalized,
-      phone: input.phone,
+      phone,
       role: "CUSTOMER",
       isActive: true,
       passwordHash,
