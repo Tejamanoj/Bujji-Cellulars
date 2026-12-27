@@ -1,5 +1,7 @@
 "use client";
 
+import { contactErrors, phoneDigits, useFieldChecks, addressErrors } from "@/components/fieldChecks";
+
 import { useEffect, useState } from "react";
 
 type Place = { city: string; state: string };
@@ -18,6 +20,7 @@ export default function AddressBook({ name, phone }: { name: string; phone?: str
   const [error, setError] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [hint, setHint] = useState("");
+  const fields = useFieldChecks(draft ? { ...contactErrors(draft.fullName, draft.phone), ...addressErrors(draft) } : {});
   const pin = draft?.postalCode;
 
   useEffect(() => {
@@ -59,11 +62,11 @@ export default function AddressBook({ name, phone }: { name: string; phone?: str
   }
 
   function start(value?: Entry) {
-    setError(""); setPlaces([]); setHint(""); edit(value);
+    fields.reset(); setError(""); setPlaces([]); setHint(""); edit(value);
   }
   function field(key: Exclude<keyof Entry, "id" | "isDefault">, title: string) {
     return <label>{title}
-      <input className={input} required={key !== "addressLine2"} value={draft?.[key] ?? ""}
+      <input {...fields.props(key)} className={input + " aria-invalid:border-red-600"} required={key !== "addressLine2"} value={draft?.[key] ?? ""}
         inputMode={key === "postalCode" ? "numeric" : key === "phone" ? "tel" : "text"}
         maxLength={key === "postalCode" ? 6 : key.startsWith("address") ? 200 : 100}
         pattern={key === "postalCode" ? "[1-9][0-9]{5}" : undefined}
@@ -75,15 +78,16 @@ export default function AddressBook({ name, phone }: { name: string; phone?: str
             edit({ ...draft, postalCode: value.replace(/\D/g, ""), city: "", state: "" });
           } else edit({ ...draft, [key]: value });
         }} />
+      {fields.note(key)}
     </label>;
   }
   return <details className="mt-5 rounded-2xl border border-gray-200 bg-white p-4 text-sm"
     onToggle={e => { if (e.currentTarget.open && !rows && !busy) void request(); }}>
     <summary className="cursor-pointer py-2 text-base font-semibold">My addresses</summary>
     {busy && <p role="status">Please wait…</p>}
-    {draft ? <form onSubmit={e => {
+    {draft ? <form noValidate onSubmit={e => {
       e.preventDefault();
-      if (!busy) void request({ action: "save", id: draft.id, address: draft });
+      if (!busy && fields.validate()) void request({ action: "save", id: draft.id, address: { ...draft, phone: phoneDigits(draft.phone) } });
     }}>
       <fieldset disabled={busy} className="mt-3 grid min-w-0 gap-4 sm:grid-cols-2">
         <label>Label<select className={input} value={draft.label}

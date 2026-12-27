@@ -11,6 +11,7 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
+import { useAvailability } from "@/components/cart/availability";
 import { useCart } from "@/components/cart/CartProvider";
 import { formatINR } from "@/lib/utilities/cn";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -27,6 +28,7 @@ export default function CartPage() {
     applyCouponState,
   } = useCart();
 
+  const { checks, reload } = useAvailability(items);
   const [codeInput, setCodeInput] = useState(couponCode || "");
   const [couponError, setCouponError] = useState("");
   const [applyingCoupon, setApplyingCoupon] = useState(false);
@@ -110,7 +112,7 @@ export default function CartPage() {
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
           {/* Items List */}
           <div className="lg:col-span-8 space-y-4">
-            {items.map((item) => (
+            {items.map((item, index) => (
               <div
                 key={item.key}
                 className="flex flex-col gap-4 rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
@@ -139,6 +141,7 @@ export default function CartPage() {
                         {item.name}
                       </p>
                     )}
+                    {checks?.[index]?.error && <p role="alert" className="text-sm text-red-700">{checks[index].error}</p>}
                     {item.variantLabel && (
                       <p className="mt-0.5 text-xs text-[#64748B]">
                         {item.variantLabel}
@@ -166,7 +169,7 @@ export default function CartPage() {
                     <button
                       type="button"
                       onClick={() => updateQuantity(item.key, item.quantity + 1)}
-                      disabled={item.quantity >= item.maxStock}
+                      disabled={!checks || item.quantity >= checks[index].limit}
                       aria-label="Increase quantity"
                       className="flex h-full w-11 items-center justify-center text-[#64748B] hover:text-[#111827] disabled:opacity-40 cursor-pointer"
                     >
@@ -263,10 +266,14 @@ export default function CartPage() {
                 </div>
               </div>
 
-              <ButtonLink href="/checkout" size="lg" className="w-full">
+              {!checks || checks.some(c => c.error) ? (
+                <button type="button" className="w-full rounded-xl bg-blue-50 p-3 text-blue-700" onClick={reload}>
+                  {checks ? "Check stock again" : "Checking stock…"}
+                </button>
+              ) : <ButtonLink href="/checkout" size="lg" className="w-full">
                 Proceed to Checkout
                 <ArrowRight className="h-4 w-4" />
-              </ButtonLink>
+              </ButtonLink>}
               <p className="text-center text-xs text-[#64748B]">
                 Choose store pickup or delivery at checkout.
               </p>

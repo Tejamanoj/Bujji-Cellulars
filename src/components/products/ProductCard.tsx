@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Star, Plus } from "lucide-react";
@@ -17,10 +18,11 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product }: ProductCardProps) {
+  const [notice, setNotice] = useState("");
   const router = useRouter();
   const { addItem, items, isAuthenticated, showNotice } = useCart();
   const line = items.find(item => item.key === `${product.id}:default`);
-  const atLimit = (line?.quantity ?? 0) >= (product.quickAddLimit ?? 0);
+  const atLimit = (line?.quantity ?? 0) >= Math.min(20, product.quickAddLimit ?? 0);
 
   const discountPercent =
     product.originalPrice && product.originalPrice > product.price
@@ -29,7 +31,7 @@ export function ProductCard({ product }: ProductCardProps) {
         )
       : null;
 
-  const handleQuickAdd = () => {
+  const handleQuickAdd = async () => {
     if (!product.inStock || !product.quickAddLimit || atLimit) return;
     const item = {
       productId: product.id,
@@ -46,7 +48,7 @@ export function ProductCard({ product }: ProductCardProps) {
       router.push(`/account?next=${encodeURIComponent(`/products/${product.slug}`)}`);
       return;
     }
-    addItem(item);
+    setNotice(await addItem(item));
   };
 
   return (
@@ -134,7 +136,7 @@ export function ProductCard({ product }: ProductCardProps) {
             )}
           </div>
 
-          {product.quickAddLimit && product.inStock ? (
+          {!product.isDemo && !product.slug.startsWith("demo-") && product.quickAddLimit && product.inStock ? (
             <button type="button" onClick={handleQuickAdd} disabled={atLimit}
               aria-label={atLimit ? "Stock limit reached" : `Add ${product.name} to cart`}
               className="flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-50 px-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:text-slate-500">
@@ -148,6 +150,8 @@ export function ProductCard({ product }: ProductCardProps) {
             </Link>
           )}
         </div>
+        {notice && <p role="alert" className="mt-2 text-sm text-red-700">{notice}</p>}
+        {(!product.inStock || notice) && <a className="mt-2 text-sm font-semibold text-blue-700" href="#store-contact">Contact store</a>}
       </div>
     </HoverLiftCard>
   );

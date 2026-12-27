@@ -35,7 +35,7 @@ export async function Footer() {
   const cleanPhoneHref = `tel:${settings.storePhone.replace(/[^\d+]/g, "")}`;
 
   return (
-    <footer className="border-t border-[#E5E7EB] bg-[#F4F6FA]">
+    <footer id="store-contact" className="border-t border-[#E5E7EB] bg-[#F4F6FA]">
       <div className="mx-auto max-w-7xl px-4 pb-28 pt-12 sm:px-6 lg:px-8 lg:py-14">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
           {/* Brand Column */}

@@ -1,5 +1,7 @@
 "use client";
 
+import { contactErrors, phoneDigits, useFieldChecks, addressErrors } from "@/components/fieldChecks";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
@@ -19,6 +21,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { checkLines, useAvailability, retry } from "@/components/cart/availability";
 import { useCart } from "@/components/cart/CartProvider";
 import { formatINR } from "@/lib/utilities/cn";
 import { Button, ButtonLink } from "@/components/ui/Button";
@@ -120,8 +123,17 @@ export default function CheckoutPage() {
     change(row ? deliveryFrom(row) : { ...blank, ...profile });
   }
 
+  const { checks, reload } = useAvailability(items);
+  const codIssue = delivery && postalCode.length === 6 && !!city.trim() && paymentMethod === "CASH_ON_DELIVERY" && settings?.codEligibleLocations != null &&
+    !settings.codEligibleLocations.split(/[,\n]+/).some(value =>
+      !!value.trim() && [postalCode, city.trim().toLowerCase()].includes(value.trim().toLowerCase()));
+  const fields = useFieldChecks({
+    ...contactErrors(customerName, customerPhone, customerEmail),
+    ...(delivery ? addressErrors(draft) : {}),
+  });
+
   async function saveAddress() {
-    if (saving) return;
+    if (saving || !fields.validate()) return;
     setSaving(true);
     setMessage("");
     try {
@@ -291,22 +303,24 @@ export default function CheckoutPage() {
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || submitting) return;
-    if (delivery && paymentMethod === "CASH_ON_DELIVERY" && settings?.codEligibleLocations != null &&
-        !settings.codEligibleLocations.split(/[,\n]+/).some(value =>
-          !!value.trim() && [postalCode, city.trim().toLowerCase()].includes(value.trim().toLowerCase()))) {
-      setError("Cash on delivery is unavailable here. Choose UPI or store pickup.");
-      return;
-    }
+    if (!fields.validate() || codIssue) return;
     setError("");
     setSubmitting(true);
     try {
+      const latest = await checkLines(items).catch(() => null);
+      if (!latest) { setError(retry); return; }
+      if (latest.some(c => c.error)) {
+        reload();
+        setError("Stock has changed. Review the items in your cart.");
+        return;
+      }
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerName,
           customerEmail,
-          customerPhone,
+          customerPhone: phoneDigits(customerPhone),
           fulfillmentType,
           paymentMethod,
           shippingAddress:
@@ -771,7 +785,7 @@ export default function CheckoutPage() {
       </div>
 
       <form
-        onSubmit={handlePlaceOrder}
+        noValidate onSubmit={handlePlaceOrder}
         className="grid grid-cols-1 gap-8 lg:grid-cols-12"
       >
         {/* Left: Form */}
@@ -782,30 +796,30 @@ export default function CheckoutPage() {
               1. Customer Information
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <input
-                required
+              <div className="min-w-0"><input {...fields.props("fullName")}
+                required aria-label="Full name"
                 placeholder="Full Name"
                 value={customerName}
                 disabled={saving}
                 onChange={e => delivery ? change({ fullName: e.target.value }) : setPickup({ ...pickup, fullName: e.target.value })}
-                className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-              />
-              <input
-                required
+                className="aria-invalid:border-red-600 w-full h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+              />{fields.note("fullName")}</div>
+              <div className="min-w-0"><input {...fields.props("phone")}
+                required aria-label="Mobile number"
                 placeholder="Mobile Number"
                 value={customerPhone}
                 disabled={saving}
                 onChange={e => delivery ? change({ phone: e.target.value }) : setPickup({ ...pickup, phone: e.target.value })}
-                className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-              />
-              <input
-                required
+                className="aria-invalid:border-red-600 w-full h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+              />{fields.note("phone")}</div>
+              <div className="sm:col-span-2"><input {...fields.props("email")}
+                required aria-label="Email"
                 type="email"
                 placeholder="Email Address"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
-                className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none sm:col-span-2"
-              />
+                className="aria-invalid:border-red-600 w-full h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none sm:col-span-2"
+              />{fields.note("email")}</div>
             </div>
           </div>
 
@@ -872,22 +886,22 @@ export default function CheckoutPage() {
                 </p>}
                 <div className="grid min-w-0 gap-3 text-sm sm:grid-cols-2 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-gray-200 [&_input]:p-3 [&_input]:text-base">
                   <label className="sm:col-span-2">House number and street
-                    <input required minLength={4} maxLength={200} autoComplete="shipping address-line1"
-                      value={addressLine1} onChange={e => change({ addressLine1: e.target.value })} />
+                    <input {...fields.props("addressLine1")} required minLength={4} maxLength={200} autoComplete="shipping address-line1"
+                      value={addressLine1} onChange={e => change({ addressLine1: e.target.value })} />{fields.note("addressLine1")}
                   </label>
                   <label className="sm:col-span-2">Area or landmark (optional)
-                    <input maxLength={200} autoComplete="shipping address-line2"
-                      value={addressLine2} onChange={e => change({ addressLine2: e.target.value })} />
+                    <input {...fields.props("addressLine2")} maxLength={200} autoComplete="shipping address-line2"
+                      value={addressLine2} onChange={e => change({ addressLine2: e.target.value })} />{fields.note("addressLine2")}
                   </label>
                   <label>PIN code
-                    <input required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6}
+                    <input {...fields.props("postalCode")} required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6}
                       autoComplete="shipping postal-code" value={postalCode} onChange={e => {
                         const pin = e.target.value.replace(/\D/g, "");
                         if (pin === postalCode) return;
                         manual.current = { city: false, state: false };
                         setPlaces([]); setHint(""); setLookup(pin);
                         change({ postalCode: pin, city: "", state: "" });
-                      }} />
+                      }} />{fields.note("postalCode")}
                   </label>
                   {places.length > 1 && <label>Post office (optional)
                     <select className="mt-1 w-full rounded-xl border border-gray-200 p-3 text-base"
@@ -898,12 +912,12 @@ export default function CheckoutPage() {
                   </label>}
                   {hint && <p role="status" className="text-slate-600 sm:col-span-2">{hint}</p>}
                   <label>Village, town or city
-                    <input required minLength={2} maxLength={100} value={city}
-                      onChange={e => { manual.current.city = true; change({ city: e.target.value }); }} />
+                    <input {...fields.props("city")} required minLength={2} maxLength={100} value={city}
+                      onChange={e => { manual.current.city = true; change({ city: e.target.value }); }} />{fields.note("city")}
                   </label>
                   <label>State or union territory
-                    <input required minLength={2} maxLength={100} value={stateName}
-                      onChange={e => { manual.current.state = true; change({ state: e.target.value }); }} />
+                    <input {...fields.props("state")} required minLength={2} maxLength={100} value={stateName}
+                      onChange={e => { manual.current.state = true; change({ state: e.target.value }); }} />{fields.note("state")}
                   </label>
                 </div>
                 {!selected && available && <div className="flex flex-wrap items-center gap-3">
@@ -990,7 +1004,7 @@ export default function CheckoutPage() {
               Order Summary ({items.length})
             </h2>
             <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
-              {items.map((item) => (
+              {items.map((item, index) => (
                 <div
                   key={`${item.productId}-${item.variantId || "base"}`}
                   className="flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white p-2.5"
@@ -1002,8 +1016,9 @@ export default function CheckoutPage() {
                     className="h-12 w-12 rounded-lg object-cover"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-[#111827]">
+                    <p className="break-words text-xs font-semibold text-[#111827]">
                       {item.name}
+                      {checks?.[index]?.error && <span role="alert" className="block text-red-700">{checks[index].error}</span>}
                     </p>
                     <p className="text-[11px] text-[#64748B]">
                       Qty: {item.quantity}
@@ -1050,10 +1065,14 @@ export default function CheckoutPage() {
               </div>
             )}
 
+            {checks?.some(c => c.error) && <div className="flex flex-wrap justify-between text-sm font-semibold text-blue-700">
+              <Link href="/cart">Review cart</Link><button type="button" onClick={reload}>Check stock again</button>
+            </div>}
+            {codIssue && <p role="alert" className="text-sm text-red-700">Choose UPI or store pickup. COD is unavailable for this location.</p>}
             <Button
               type="submit"
               size="lg"
-              disabled={submitting || saving}
+              disabled={submitting || saving || !checks || checks.some(c => !!c.error) || codIssue}
               className="w-full"
             >
               {submitting

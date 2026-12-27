@@ -1,5 +1,7 @@
 "use client";
 
+import { contactErrors, phoneDigits, useFieldChecks } from "@/components/fieldChecks";
+
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -165,8 +167,19 @@ function RepairsContent() {
     }
   };
 
+  const [today] = useState(() => new Date(Date.now() + 19800000).toISOString().slice(0, 10));
+  const fields = useFieldChecks({
+    ...contactErrors(customerName, customerPhone, customerEmail.trim() || undefined),
+    deviceModel: deviceModel.trim() && deviceModel.trim().length <= 80 ? "" : "Enter a model (up to 80 characters).",
+    preferredDate: preferredDate && preferredDate >= today
+      ? "" : "Choose today or a later date.",
+    issueDescription: issueDescription.trim().length >= 8 && issueDescription.trim().length <= 1500
+      ? "" : "Describe the issue in 8–1500 characters.",
+  });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!fields.validate()) return;
     setBookingError("");
     setSubmitting(true);
     try {
@@ -175,8 +188,8 @@ function RepairsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerName,
-          customerPhone,
-          customerEmail,
+          customerPhone: phoneDigits(customerPhone),
+          customerEmail: customerEmail.trim(),
           mobileBrand,
           deviceModel,
           repairCategory,
@@ -254,6 +267,7 @@ function RepairsContent() {
                 variant="outline"
                 onClick={() => {
                   setCreatedBooking(null);
+                  fields.reset();
                   restoreContact();
                   setPreferredDate("");
                   setDeviceModel("");
@@ -266,7 +280,7 @@ function RepairsContent() {
             </div>
           ) : (
             <form
-              onSubmit={handleSubmit}
+              noValidate onSubmit={handleSubmit}
               className="rounded-3xl border border-[#E5E7EB] bg-white p-6 sm:p-8 space-y-5"
             >
               <div className="flex items-center gap-2.5">
@@ -300,14 +314,14 @@ function RepairsContent() {
                   <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
                     Device Model
                   </label>
-                  <input
+                  <input {...fields.props("deviceModel")}
                     type="text"
                     required
                     value={deviceModel}
                     onChange={(e) => setDeviceModel(e.target.value)}
                     placeholder="e.g. iPhone 15 Pro / Galaxy S24"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                  />
+                    className="aria-invalid:border-red-600 h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                  />{fields.note("deviceModel")}
                 </div>
               </div>
 
@@ -337,13 +351,13 @@ function RepairsContent() {
                   </label>
                   <div className="relative">
                     <Calendar className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-                    <input
+                    <input {...fields.props("preferredDate")}
                       type="date"
                       required
                       value={preferredDate}
                       onChange={(e) => setPreferredDate(e.target.value)}
-                      className="h-11 w-full rounded-xl border border-[#E5E7EB] pl-10 pr-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                    />
+                      className="aria-invalid:border-red-600 h-11 w-full rounded-xl border border-[#E5E7EB] pl-10 pr-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                    />{fields.note("preferredDate")}
                   </div>
                 </div>
               </div>
@@ -352,14 +366,14 @@ function RepairsContent() {
                 <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
                   Describe the Issue
                 </label>
-                <textarea
+                <textarea {...fields.props("issueDescription")}
                   rows={3}
                   required
                   value={issueDescription}
                   onChange={(e) => setIssueDescription(e.target.value)}
                   placeholder="Describe screen damage, battery drain, charging port looseness, or water exposure..."
-                  className="w-full rounded-xl border border-[#E5E7EB] p-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                />
+                  className="aria-invalid:border-red-600 w-full rounded-xl border border-[#E5E7EB] p-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                />{fields.note("issueDescription")}
               </div>
 
               {/* Upload device photos */}
@@ -399,7 +413,7 @@ function RepairsContent() {
                   <label htmlFor="repair-name" className="mb-1.5 block text-xs font-semibold text-[#111827]">
                     Contact name
                   </label>
-                  <input
+                  <input {...fields.props("fullName")}
                     type="text"
                     required
                     id="repair-name"
@@ -407,14 +421,14 @@ function RepairsContent() {
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Full name"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                  />
+                    className="aria-invalid:border-red-600 h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                  />{fields.note("fullName")}
                 </div>
                 <div>
                   <label htmlFor="repair-tel" className="mb-1.5 block text-xs font-semibold text-[#111827]">
                     Mobile Number
                   </label>
-                  <input
+                  <input {...fields.props("phone")}
                     type="tel"
                     required
                     id="repair-tel"
@@ -422,22 +436,22 @@ function RepairsContent() {
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="+91 98480 12345"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                  />
+                    className="aria-invalid:border-red-600 h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                  />{fields.note("phone")}
                 </div>
                 <div>
                   <label htmlFor="repair-email" className="mb-1.5 block text-xs font-semibold text-[#111827]">
                     Email (Optional)
                   </label>
-                  <input
+                  <input {...fields.props("email")}
                     type="email"
                     id="repair-email"
                     autoComplete="email"
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                  />
+                    className="aria-invalid:border-red-600 h-11 w-full rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
+                  />{fields.note("email")}
                 </div>
               </div>
 

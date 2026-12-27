@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,6 +21,7 @@ import { formatINR } from "@/lib/utilities/cn";
 import { optimizeCloudinaryUrl } from "@/lib/utilities/cloudinary-url";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useAvailability } from "@/components/cart/availability";
 import { useCart } from "@/components/cart/CartProvider";
 import { savePendingCartAction } from "@/lib/security/safe-redirect";
 import { ProductCard } from "@/components/products/ProductCard";
@@ -35,7 +36,7 @@ export function ProductDetailClient({
   related,
 }: ProductDetailClientProps) {
   const router = useRouter();
-  const { addItem, isAuthenticated, showNotice } = useCart();
+  const { items, addItem, isAuthenticated, showNotice } = useCart();
 
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [selectedVariantId, setSelectedVariantId] = useState(
@@ -48,7 +49,16 @@ export function ProductDetailClient({
   const effectiveStock = selectedVariant
     ? Math.min(product.stockQuantity, selectedVariant.stockQuantity)
     : product.stockQuantity;
-  const isAvailable = product.stockQuantity > 0 && effectiveStock > 0;
+  const [stockError, setStockError] = useState("");
+  const probe = useMemo(() => [{
+    key: "probe", productId: product.id, variantId: selectedVariantId || undefined,
+    image: "", name: product.name, quantity: 1, unitPrice: activePrice, maxStock: effectiveStock,
+  }, ...items.filter(i => i.productId === product.id && (i.variantId || "") !== selectedVariantId)],
+  [items, product.id, product.name, selectedVariantId, activePrice, effectiveStock]);
+  const { checks, reload } = useAvailability(probe);
+  const inCart = items.find(i => i.productId === product.id && (i.variantId || "") === selectedVariantId)?.quantity ?? 0;
+  const left = Math.max(0, (checks?.[0].limit ?? 0) - inCart);
+  const isAvailable = left > 0;
 
   const discountPercent =
     product.originalPrice && product.originalPrice > activePrice
@@ -57,8 +67,8 @@ export function ProductDetailClient({
         )
       : null;
 
-  const handleAddToCart = (redirectCheckout = false) => {
-    if (!isAvailable) return;
+  const handleAddToCart = async (redirectCheckout = false) => {
+    if (!isAvailable || quantity > left) return;
     const item = {
       productId: product.id,
       variantId: selectedVariant?.id,
@@ -77,7 +87,10 @@ export function ProductDetailClient({
       router.push(`/account?next=${encodeURIComponent(target)}`);
       return;
     }
-    addItem(item);
+    const error = await addItem(item);
+    setStockError(error);
+    if (error) { reload(); return; }
+    setQuantity(1);
     if (redirectCheckout) {
       router.push("/checkout");
     }
@@ -145,12 +158,12 @@ export function ProductDetailClient({
               <Badge variant="neutral">Model: {product.model}</Badge>
               {isAvailable ? (
                 <Badge variant="success">
-                  {effectiveStock <= product.lowStockThreshold
-                    ? `Low Stock (${effectiveStock} left)`
-                    : `In Stock (${effectiveStock} available)`}
+                  {left <= product.lowStockThreshold
+                    ? `Low Stock (${left} left)`
+                    : `In Stock (${left} available)`}
                 </Badge>
               ) : (
-                <Badge variant="neutral">Out of Stock</Badge>
+                <Badge variant="neutral">{!checks ? "Checking stock…" : checks[0].error || "Cart limit reached"}</Badge>
               )}
             </div>
 
@@ -209,7 +222,7 @@ export function ProductDetailClient({
                       type="button"
                       onClick={() => {
                         setSelectedVariantId(variant.id);
-                        setQuantity(1);
+                        setQuantity(1); setStockError("");
                       }}
                       className={`flex items-center justify-between rounded-xl border p-3 text-left transition-all cursor-pointer ${
                         selected
@@ -253,7 +266,7 @@ export function ProductDetailClient({
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                disabled={!isAvailable || quantity <= 1}
+                disabled={quantity <= 1}
                 aria-label="Decrease quantity"
                 className="flex h-full w-10 items-center justify-center text-[#64748B] hover:text-[#111827] disabled:opacity-40 cursor-pointer"
               >
@@ -265,9 +278,9 @@ export function ProductDetailClient({
               <button
                 type="button"
                 onClick={() =>
-                  setQuantity((q) => Math.min(effectiveStock || 1, q + 1))
+                  setQuantity((q) => Math.min(left || 1, q + 1))
                 }
-                disabled={!isAvailable || quantity >= effectiveStock}
+                disabled={!isAvailable || quantity >= left}
                 aria-label="Increase quantity"
                 className="flex h-full w-10 items-center justify-center text-[#64748B] hover:text-[#111827] disabled:opacity-40 cursor-pointer"
               >
@@ -278,7 +291,7 @@ export function ProductDetailClient({
             <Button
               size="lg"
               variant="outline"
-              disabled={!isAvailable}
+              disabled={!isAvailable || quantity > left}
               onClick={() => handleAddToCart(false)}
               className="flex-1 sm:flex-none"
             >
@@ -289,7 +302,7 @@ export function ProductDetailClient({
             <Button
               size="lg"
               variant="primary"
-              disabled={!isAvailable}
+              disabled={!isAvailable || quantity > left}
               onClick={() => handleAddToCart(true)}
               className="flex-1"
             >
@@ -298,6 +311,12 @@ export function ProductDetailClient({
             </Button>
           </div>
 
+          {checks && !isAvailable && <a href="#store-contact" className="mr-4 text-sm font-semibold text-blue-700">Contact store</a>}
+          {isAvailable && quantity > left && <p role="alert" className="text-sm text-red-700">Reduce the quantity to {left} or less.</p>}
+          {isAvailable && quantity === left && <p className="text-sm text-slate-600">Maximum available to add: {left}</p>}
+          {stockError && <p role="alert" className="text-sm text-red-700">{stockError}</p>}
+          {checks && !isAvailable && <button type="button" className="text-sm font-semibold text-blue-700"
+            onClick={() => { setStockError(""); reload(); }}>Check stock again</button>}
           {/* Warranty & Delivery Assurance */}
           <div className="grid grid-cols-1 gap-3 border-t border-[#E5E7EB] pt-5 sm:grid-cols-2">
             <div className="flex items-start gap-2.5 rounded-xl bg-[#F4F6FA] p-3.5">

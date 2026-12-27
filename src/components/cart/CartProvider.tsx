@@ -6,10 +6,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { checkLines, retry } from "./availability";
 import { demoProducts } from "@/lib/data/demo-products";
 import { CheckCircle2 } from "lucide-react";
 
@@ -39,7 +41,7 @@ interface CartContextValue {
   authChecked: boolean;
   setIsAuthenticated: (val: boolean) => void;
   showNotice: (msg: string) => void;
-  addItem: (item: Omit<CartLineItem, "key"> & { key?: string }) => void;
+  addItem: (item: Omit<CartLineItem, "key"> & { key?: string }) => Promise<string>;
   removeItem: (key: string) => void;
   updateQuantity: (key: string, quantity: number) => void;
   applyCouponState: (code: string, discount: number) => void;
@@ -50,6 +52,8 @@ const CartContext = createContext<CartContextValue | null>(null);
 const STORAGE_KEY = "bujji_cellulars_cart_v1";
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  const current = useRef<CartLineItem[]>([]);
+  const checking = useRef(false);
   const [items, setItems] = useState<CartLineItem[]>([]);
   const [couponCode, setCouponCode] = useState("");
   const [couponDiscount, setCouponDiscount] = useState(0);
@@ -95,6 +99,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           };
           if (Array.isArray(parsed.items)) {
             const items = parsed.items.filter(item => !demoProducts.some(p => p.slug === item.slug && p.name === item.name));
+            current.current = items;
             setItems(items);
             if (items.length !== parsed.items.length) { parsed.couponCode = ""; parsed.couponDiscount = 0; }
           }
@@ -131,44 +136,58 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addItem = useCallback(
-    (incoming: Omit<CartLineItem, "key"> & { key?: string }) => {
+    async (incoming: Omit<CartLineItem, "key"> & { key?: string }) => {
       const key =
         incoming.key ||
         (incoming.customizationId
           ? `custom:${incoming.customizationId}`
           : `${incoming.productId || "item"}:${incoming.variantId || "default"}`);
 
-      setItems((prev) => {
-        const existing = prev.find((i) => i.key === key);
-        if (existing) {
-          const nextQty = Math.min(
-            incoming.maxStock,
-            existing.quantity + incoming.quantity
-          );
-          return prev.map((i) => (i.key === key ? { ...i, ...incoming, key, quantity: nextQty } : i));
-        }
-        return [...prev, { ...incoming, key }];
-      });
-      showToast(`Added "${incoming.name}" to cart`);
+      if (checking.current) return "Please wait for the stock check.";
+      checking.current = true;
+      const before = current.current;
+      try {
+        const existing = before.find(item => item.key === key);
+        const line = { ...incoming, key, quantity: (existing?.quantity ?? 0) + incoming.quantity };
+        const others = before.filter(item => item.key !== key);
+        const [check] = await checkLines([line, ...others.filter(item => item.productId === line.productId)]);
+        if (current.current !== before) return "Cart changed. Please try again.";
+        if (check.error) { showToast(check.error); return check.error; }
+        line.maxStock = check.limit;
+        current.current = existing ? before.map(item => item.key === key ? line : item) : [...before, line];
+        setItems(current.current);
+        showToast(`Added "${incoming.name}" to cart`);
+        return "";
+      } catch {
+        showToast(retry);
+        return retry;
+      } finally { checking.current = false; }
     },
     [showToast]
   );
 
   const removeItem = useCallback((key: string) => {
-    setItems((prev) => prev.filter((i) => i.key !== key));
+    current.current = current.current.filter(item => item.key !== key);
+    setItems(current.current);
   }, []);
 
-  const updateQuantity = useCallback((key: string, quantity: number) => {
-    if (quantity <= 0) {
-      setItems((prev) => prev.filter((i) => i.key !== key));
-      return;
+  const updateQuantity = useCallback(async (key: string, quantity: number) => {
+    if (quantity <= 0) return removeItem(key);
+    const before = current.current;
+    const line = before.find(i => i.key === key);
+    if (!line || !Number.isInteger(quantity)) return;
+    const next = { ...line, quantity };
+    if (quantity > line.quantity) {
+      try {
+        const [check] = await checkLines([next, ...before.filter(i => i.key !== key && i.productId === line.productId)]);
+        if (current.current !== before) return;
+        if (check.error) { showToast(check.error); setItems([...before]); return; }
+        next.maxStock = check.limit;
+      } catch { showToast(retry); return; }
     }
-    setItems((prev) =>
-      prev.map((i) =>
-        i.key === key ? { ...i, quantity: Math.min(i.maxStock, quantity) } : i
-      )
-    );
-  }, []);
+    current.current = before.map(i => i.key === key ? next : i);
+    setItems(current.current);
+  }, [removeItem, showToast]);
 
   const applyCouponState = useCallback((code: string, discount: number) => {
     setCouponCode(code);
@@ -176,7 +195,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearCart = useCallback(() => {
-    setItems([]);
+    current.current = [];
+    setItems(current.current);
     setCouponCode("");
     setCouponDiscount(0);
   }, []);

@@ -212,7 +212,7 @@ export default function AccountPage() {
         setIsAuthenticated(true);
         const pending = consumePendingCartAction();
         if (pending) {
-          addItem(pending);
+          if (await addItem(pending)) { router.replace(`/products/${pending.slug}`); return; }
           const nextParam = new URLSearchParams(window.location.search).get("next");
           const target = pending.redirectCheckout
             ? "/checkout"
@@ -233,7 +233,7 @@ export default function AccountPage() {
         setIsAuthenticated(true);
         const pending = consumePendingCartAction();
         if (pending) {
-          addItem(pending);
+          if (await addItem(pending)) { router.replace(`/products/${pending.slug}`); return; }
           const nextParam = new URLSearchParams(window.location.search).get("next");
           const target = pending.redirectCheckout
             ? "/checkout"
