@@ -16,6 +16,7 @@ import { hashPassword, verifyPassword } from "@/lib/auth";
 import { HttpError } from "@/lib/api-helpers";
 import { mutateLocalStore, readLocalStore } from "@/lib/data/local-store";
 import { normalizeUpiReference } from "@/lib/validations/schemas";
+import { notifyCustomer } from "@/lib/notifications/customer";
 import { emitAdminNotification } from "@/lib/notifications/admin-notify";
 import type {
   AuditLogRecord,
@@ -1322,6 +1323,7 @@ export async function placeOrderTransaction(
       };
     }, { maxWait: 10_000, timeout: 15_000 });
     invalidateCatalogCache();
+    notifyCustomer("PLACED", result.id);
     void emitAdminNotification({
       category: paymentMethod === "CASH_ON_DELIVERY" ? "COD_ORDER" : "ORDER",
       title:
@@ -2014,6 +2016,7 @@ export async function verifyOrderPaymentAdmin(
         409
       );
     }
+    if (action === "VERIFY" || action === "CASH_COLLECTED" || action === "REFUNDED") notifyCustomer(action, orderId);
     if (action === "UNDER_INVESTIGATION") {
       void emitAdminNotification({
         category: "INVESTIGATION",
@@ -2300,6 +2303,7 @@ export async function updateOrderStatusAdmin(
         409
       );
     }
+    if (status === "SHIPPED" || status === "DELIVERED" || status === "READY_FOR_PICKUP") notifyCustomer(status, orderId);
     return { ok: true };
   }
 
@@ -2537,6 +2541,7 @@ export async function bookRepair(
       include: { statusHistory: { orderBy: { createdAt: "asc" } } },
     });
 
+    notifyCustomer("BOOKING_RECEIVED", created.id);
     void emitAdminNotification({
       category: "REPAIR",
       title: `New Repair Booking ${created.referenceNumber}`,
@@ -2680,7 +2685,7 @@ export async function updateRepairAdmin(
   adminId: string
 ) {
   if (await isDatabaseAvailable()) {
-    return prisma.$transaction(async (tx) => {
+    const saved = await prisma.$transaction(async (tx) => {
       const updated = await tx.repairBooking.update({
         where: { id: repairId },
         data: {
@@ -2708,6 +2713,9 @@ export async function updateRepairAdmin(
       });
       return updated;
     });
+    if (saved.status === "READY_FOR_PICKUP") notifyCustomer("REPAIR_READY", saved.id);
+    if (saved.status === "COMPLETED") notifyCustomer("COMPLETED", saved.id);
+    return saved;
   }
 
   return mutateLocalStore((db) => {

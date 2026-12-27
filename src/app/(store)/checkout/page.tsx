@@ -1,4 +1,5 @@
 "use client";
+import LocationPicker from "@/components/customer/LocationPicker";
 
 import { contactErrors, phoneDigits, useFieldChecks, addressErrors } from "@/components/fieldChecks";
 
@@ -884,6 +885,10 @@ export default function CheckoutPage() {
                 {selected && <p className="text-sm text-slate-600">
                   Deliver to {customerName} · {customerPhone}. Edits apply to this order only.
                 </p>}
+                <LocationPicker key={selected || "new"} apply={({ city, state, postalCode, locality }) => {
+                  setLookup(""); setPlaces([]); setHint("");
+                  change({ city, state, postalCode, addressLine2: addressLine2 || locality });
+                }} />
                 <div className="grid min-w-0 gap-3 text-sm sm:grid-cols-2 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-gray-200 [&_input]:p-3 [&_input]:text-base">
                   <label className="sm:col-span-2">House number and street
                     <input {...fields.props("addressLine1")} required minLength={4} maxLength={200} autoComplete="shipping address-line1"

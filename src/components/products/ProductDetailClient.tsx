@@ -242,9 +242,8 @@ export function ProductDetailClient({
                             {variant.name}
                           </p>
                           <p className="text-xs text-[#64748B]">
-                            {variant.stockQuantity > 0
-                              ? `${variant.stockQuantity} in stock`
-                              : "Out of stock"}
+                            {!selected ? "Select to check stock" : !checks ? "Checking stock…"
+                              : checks[0].error || (left ? `${left} available to add` : "Cart limit reached")}
                           </p>
                         </div>
                       </div>

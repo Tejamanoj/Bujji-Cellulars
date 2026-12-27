@@ -26,6 +26,8 @@ const NAV_LINKS = [
   { label: "Repairs", href: "/repairs" },
 ];
 
+const CustomerAlerts = dynamic(() => import("@/components/customer/CustomerAlerts"), { ssr: false });
+
 export function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -50,7 +52,7 @@ export function Navbar() {
                 priority
               />
             </div>
-            <div className="flex flex-col leading-none">
+            <div className={isAuthenticated ? "hidden min-[440px]:flex flex-col leading-none" : "flex flex-col leading-none"}>
               <span className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">
                 Bujji <span className="text-[#2563EB]">Cellulars</span>
               </span>
@@ -75,6 +77,7 @@ export function Navbar() {
 
           {/* Actions */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {isAuthenticated && <CustomerAlerts />}
             <button
               type="button"
               onClick={() => setSearchOpen(true)}

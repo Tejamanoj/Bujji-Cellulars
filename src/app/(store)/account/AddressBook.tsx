@@ -1,4 +1,5 @@
 "use client";
+import LocationPicker from "@/components/customer/LocationPicker";
 
 import { contactErrors, phoneDigits, useFieldChecks, addressErrors } from "@/components/fieldChecks";
 
@@ -90,6 +91,10 @@ export default function AddressBook({ name, phone }: { name: string; phone?: str
       if (!busy && fields.validate()) void request({ action: "save", id: draft.id, address: { ...draft, phone: phoneDigits(draft.phone) } });
     }}>
       <fieldset disabled={busy} className="mt-3 grid min-w-0 gap-4 sm:grid-cols-2">
+        <LocationPicker key={draft.id || "new"} apply={({ city, state, postalCode, locality }) => {
+          setPlaces([]); setHint("");
+          edit({ ...draft, city, state, postalCode, addressLine2: draft.addressLine2 || locality });
+        }} />
         <label>Label<select className={input} value={draft.label}
           onChange={e => edit({ ...draft, label: e.target.value })}>
           <option>Home</option><option>Work</option><option>Other</option>

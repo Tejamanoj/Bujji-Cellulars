@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { isStaffRole } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { clearSessionCookie, getSessionUser } from "@/lib/auth";
@@ -7,6 +8,12 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json().catch(() => ({}))) as { endpoint?: string };
     const user = await getSessionUser();
+    if (user?.role === "CUSTOMER") {
+      const jar = await cookies();
+      const id = jar.get("bc_customer_device")?.value;
+      if (id) await prisma.customerDevice.deleteMany({ where: { id, userId: user.userId } });
+      jar.delete("bc_customer_device");
+    }
     if (user && isStaffRole(user.role) && (await isDatabaseAvailable())) {
       if (user.jti) {
         await prisma.adminSession.updateMany({

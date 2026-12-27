@@ -99,6 +99,8 @@ model Role {
 }
 
 model User {
+  customerAlerts CustomerAlert[]
+  customerDevices CustomerDevice[]
   id                    String                 @id @default(cuid())
   email                 String                 @unique
   phone                 String?
@@ -735,4 +737,27 @@ model QuickSaleItem {
 
   @@index([quickSaleId])
   @@index([productId])
+}
+
+model CustomerAlert {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventKey String @unique
+  title String
+  reference String
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+}
+
+model CustomerDevice {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint String @unique
+  p256dh String
+  auth String
+  createdAt DateTime @default(now())
+  @@index([userId])
 }

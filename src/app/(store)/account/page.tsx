@@ -206,6 +206,7 @@ export default function AccountPage() {
       if (authTab === "register") {
         try {
           window.localStorage.setItem("bc_existing_customer", "1");
+          if (authTab === "register") window.sessionStorage.setItem("bc_new_customer", "1");
         } catch {
           // Ignore storage errors
         }
