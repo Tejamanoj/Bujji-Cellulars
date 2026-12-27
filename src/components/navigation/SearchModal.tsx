@@ -2,12 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Search, Smartphone, Wrench, X } from "lucide-react";
 import type { ProductSummary } from "@/types/store";
 import type { CategoryRecord } from "@/types/domain";
 import { formatINR } from "@/lib/utilities/cn";
-import { EASE_SMOOTH } from "@/components/ui/MotionPrimitives";
 
 interface SearchModalProps {
   open: boolean;
@@ -53,23 +51,15 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
     c.name.toLowerCase().includes(term.toLowerCase())).slice(0, 4);
 
   return (
-    <AnimatePresence>
+    <>
       {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-[#111827]/35 backdrop-blur-xs px-4 pt-20 sm:pt-24"
+        <div
+          className="bc-fade fixed inset-0 z-50 flex items-start justify-center bg-[#111827]/35 backdrop-blur-xs px-4 pt-20 sm:pt-24"
           onClick={onClose}
         >
-          <motion.div
-            initial={{ opacity: 0, y: -12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.98 }}
-            transition={{ duration: 0.22, ease: EASE_SMOOTH }}
+          <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
+            className="bc-pop w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl"
           >
             <div className="flex items-center gap-3 border-b border-[#E5E7EB] px-4 py-3.5">
               <Search className="h-5 w-5 text-[#64748B]" />
@@ -168,9 +158,9 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
                 </Link>
               </div>
             </div>
-          </motion.div>
-        </motion.div>
+          </div>
+        </div>
       )}
-    </AnimatePresence>
+    </>
   );
 }

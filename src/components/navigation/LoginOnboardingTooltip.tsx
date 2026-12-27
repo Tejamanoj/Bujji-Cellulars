@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 
 const KEY_SEEN = "bc_onboarding_seen";
@@ -109,16 +108,12 @@ export function LoginOnboardingTooltip({
   };
 
   return (
-    <AnimatePresence>
+    <>
       {visible && !isAuthenticated && !isExcludedRoute && (
-        <motion.aside
+        <aside
           role="dialog"
           aria-label="Welcome to Bujji Cellulars"
-          initial={{ opacity: 0, y: -6, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -4, scale: 0.97 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed right-3 top-[4.5rem] z-50 w-[min(19.5rem,calc(100vw-1.5rem))] rounded-2xl border border-[#2563EB]/25 bg-white p-4 shadow-xl shadow-[#111827]/12 sm:absolute sm:right-0 sm:top-[calc(100%+0.75rem)] sm:w-72"
+          className="bc-pop fixed right-3 top-[4.5rem] z-50 w-[min(19.5rem,calc(100vw-1.5rem))] rounded-2xl border border-[#2563EB]/25 bg-white p-4 shadow-xl shadow-[#111827]/12 sm:absolute sm:right-0 sm:top-[calc(100%+0.75rem)] sm:w-72"
         >
           {/* Arrow pointing up toward Login/Profile icon */}
           <span
@@ -161,8 +156,8 @@ export function LoginOnboardingTooltip({
               Maybe later
             </button>
           </div>
-        </motion.aside>
+        </aside>
       )}
-    </AnimatePresence>
+    </>
   );
 }

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import { Share, X } from "lucide-react";
 import { useCart } from "@/components/cart/CartProvider";
 
@@ -140,17 +139,13 @@ export function InstallAppPopup() {
   };
 
   return (
-    <AnimatePresence>
+    <>
       {!hidePopup && (
-        <motion.aside
+        <aside
           data-install-prompt=""
           role="dialog"
           aria-label="Install Bujji Cellulars"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 16 }}
-          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xl shadow-[#111827]/10 sm:left-auto sm:right-6 sm:w-[320px] lg:bottom-4"
+          className="bc-pop fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-xl shadow-[#111827]/10 sm:left-auto sm:right-6 sm:w-[320px] lg:bottom-4"
         >
           <button
             type="button"
@@ -203,8 +198,8 @@ export function InstallAppPopup() {
               {installing ? "Opening installer..." : "Install app"}
             </button>
           )}
-        </motion.aside>
+        </aside>
       )}
-    </AnimatePresence>
+    </>
   );
 }

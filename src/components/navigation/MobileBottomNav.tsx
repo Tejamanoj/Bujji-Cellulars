@@ -1,10 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Home, ShoppingBag, Store, User, Wrench } from "lucide-react";
 import { useCart } from "@/components/cart/CartProvider";
+
+function TapFeedback() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span role="status" aria-label="Opening page" className="absolute inset-x-3 bottom-0 h-0.5 rounded bg-blue-600 motion-safe:animate-pulse" />
+  ) : null;
+}
 
 const ITEMS = [
   { label: "Home", href: "/", icon: Home },
@@ -50,7 +57,7 @@ export function MobileBottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-medium transition-colors sm:text-[11px] ${
+              className={`relative touch-manipulation active:bg-blue-100 flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-medium transition-colors sm:text-[11px] ${
                 active ? "bg-[#EFF6FF] text-[#2563EB]" : "text-[#64748B]"
               }`}
             >
@@ -63,6 +70,7 @@ export function MobileBottomNav() {
                 )}
               </div>
               <span className="leading-none">{item.label}</span>
+              <TapFeedback />
             </Link>
           );
         })}

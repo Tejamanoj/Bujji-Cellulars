@@ -49,7 +49,7 @@ export function Navbar() {
                 fill
                 sizes="40px"
                 className="object-contain p-0.5"
-                priority
+                loading="eager"
               />
             </div>
             <div className={isAuthenticated ? "hidden min-[440px]:flex flex-col leading-none" : "flex flex-col leading-none"}>
@@ -111,6 +111,7 @@ export function Navbar() {
 
             <Link
               href="/admin/login"
+              prefetch={false}
               aria-label="Admin portal"
               title="Admin Portal"
               className="hidden h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:bg-[#EFF6FF] hover:text-[#2563EB] sm:flex"

@@ -10,7 +10,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { checkLines, retry } from "./availability";
 import { demoProducts } from "@/lib/data/demo-products";
 import { CheckCircle2 } from "lucide-react";
@@ -254,20 +253,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
   return (
     <CartContext.Provider value={value}>
       {children}
-      <AnimatePresence>
+      <>
         {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            transition={{ duration: 0.2 }}
-            className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#111827] px-4 py-3 text-sm font-medium text-white shadow-xl sm:left-auto sm:right-5 sm:w-auto lg:bottom-20"
+          <div
+            className="bc-pop fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#111827] px-4 py-3 text-sm font-medium text-white shadow-xl sm:left-auto sm:right-5 sm:w-auto lg:bottom-20"
           >
             <CheckCircle2 className="h-4 w-4 text-[#60A5FA]" />
             <span>{toastMessage}</span>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </>
     </CartContext.Provider>
   );
 }

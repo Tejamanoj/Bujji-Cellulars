@@ -2,9 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
 import { X, ChevronRight, Wrench, User, ShoppingBag, ShieldCheck } from "lucide-react";
-import { EASE_SMOOTH } from "@/components/ui/MotionPrimitives";
 
 interface MobileMenuProps {
   open: boolean;
@@ -14,23 +12,15 @@ interface MobileMenuProps {
 
 export function MobileMenu({ open, onClose, navLinks }: MobileMenuProps) {
   return (
-    <AnimatePresence>
+    <>
       {open && (
         <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+          <div
             onClick={onClose}
-            className="fixed inset-0 z-50 bg-[#111827]/35 backdrop-blur-xs lg:hidden"
+            className="bc-fade fixed inset-0 z-50 bg-[#111827]/35 backdrop-blur-xs lg:hidden"
           />
-          <motion.aside
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ duration: 0.28, ease: EASE_SMOOTH }}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xs flex-col bg-white shadow-2xl lg:hidden"
+          <aside
+            className="bc-slide fixed inset-y-0 right-0 z-50 flex w-full max-w-xs flex-col bg-white shadow-2xl lg:hidden"
           >
             <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-4">
               <div className="flex items-center gap-2.5">
@@ -109,9 +99,9 @@ export function MobileMenu({ open, onClose, navLinks }: MobileMenuProps) {
                 Cart
               </Link>
             </div>
-          </motion.aside>
+          </aside>
         </>
       )}
-    </AnimatePresence>
+    </>
   );
 }

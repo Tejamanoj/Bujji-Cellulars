@@ -1,54 +1,14 @@
-"use client";
-
-import { MotionConfig, motion, type HTMLMotionProps } from "framer-motion";
-import type { ReactNode } from "react";
-
-export const EASE_SMOOTH = [0.22, 1, 0.36, 1] as const;
+import type { HTMLAttributes, ReactNode } from "react";
 
 export function AppMotionProvider({ children }: { children: ReactNode }) {
-  return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
+  return <>{children}</>;
 }
 
-interface RevealProps extends HTMLMotionProps<"div"> {
-  children: ReactNode;
-  delay?: number;
-  y?: number;
+// Keep the content visible before hydration, including on slow phones.
+export function ScrollReveal({ delay: _delay, y: _y, ...props }: HTMLAttributes<HTMLDivElement> & { delay?: number; y?: number }) {
+  return <div {...props} />;
 }
 
-export function ScrollReveal({
-  children,
-  delay = 0,
-  y = 16,
-  className,
-  ...props
-}: RevealProps) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.1 }}
-      transition={{ duration: 0.2, delay, ease: EASE_SMOOTH }}
-      className={className}
-      {...props}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-export function HoverLiftCard({
-  children,
-  className,
-  ...props
-}: HTMLMotionProps<"div">) {
-  return (
-    <motion.div
-      whileHover={{ y: -4 }}
-      transition={{ duration: 0.14, ease: EASE_SMOOTH }}
-      className={className}
-      {...props}
-    >
-      {children}
-    </motion.div>
-  );
+export function HoverLiftCard({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={`bc-product-card ${className ?? ""}`} {...props} />;
 }

@@ -55,7 +55,29 @@ body {
   background: #94a3b8;
 }
 
-/* Bujji Cellulars Animated Brand Splash Screen (2.2s cinematic reveal) */
+@media (max-width: 1023px), (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+@keyframes bcPopIn {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes bcFadeIn {
+  from { opacity: 0; }
+}
+@keyframes bcSlideIn {
+  from { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bc-pop { animation: bcPopIn 140ms ease-out; }
+  .bc-fade { animation: bcFadeIn 120ms ease-out; }
+  .bc-slide { animation: bcSlideIn 165ms ease-out; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .bc-product-card { transition-property: transform, box-shadow; }
+  .bc-product-card:hover { transform: translateY(-4px); }
+}
+
+/* Store launch logo */
 @keyframes bcSplashOverlay {
   0% {
     opacity: 1;
@@ -149,4 +171,10 @@ body {
     opacity: 1;
     transform: none;
   }
+}
+
+@media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
+  .bc-splash-overlay { animation-duration: 600ms; }
+  .bc-splash-logo, .bc-splash-text { animation-duration: 460ms; }
+  .bc-splash-glow { display: none; }
 }
