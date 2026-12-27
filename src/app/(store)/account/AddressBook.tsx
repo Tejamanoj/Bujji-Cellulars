@@ -3,7 +3,7 @@ import LocationPicker from "@/components/customer/LocationPicker";
 
 import { contactErrors, phoneDigits, useFieldChecks, addressErrors } from "@/components/fieldChecks";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Place = { city: string; state: string };
 type Entry = Place & {
@@ -15,6 +15,7 @@ const primary = "rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white disab
 const link = "py-3 font-semibold text-blue-700 disabled:opacity-50";
 
 export default function AddressBook({ name, phone }: { name: string; phone?: string | null }) {
+  const details = useRef<HTMLDetailsElement>(null);
   const [rows, setRows] = useState<Entry[]>();
   const [draft, edit] = useState<Entry>();
   const [busy, setBusy] = useState(false);
@@ -56,7 +57,7 @@ export default function AddressBook({ name, phone }: { name: string; phone?: str
       } : { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) setError(data.error || "Could not update addresses.");
-      else { setRows(data.addresses); edit(undefined); }
+      else { setRows(data.addresses); if (body) edit(undefined); }
     } catch {
       setError("Could not confirm changes. Refresh before retrying.");
     } finally { setBusy(false); }
@@ -82,7 +83,17 @@ export default function AddressBook({ name, phone }: { name: string; phone?: str
       {fields.note(key)}
     </label>;
   }
-  return <details className="mt-5 rounded-2xl border border-gray-200 bg-white p-4 text-sm"
+  return <>
+    {!draft && !busy && <div className="mt-5">
+      <LocationPicker apply={({ city, state, postalCode, locality }) => {
+        start({
+          label: "Home", fullName: name, phone: phone ?? "", postalCode, city, state,
+          addressLine1: "", addressLine2: locality,
+        });
+        if (details.current) details.current.open = true;
+      }} />
+    </div>}
+    <details ref={details} className="mt-5 rounded-2xl border border-gray-200 bg-white p-4 text-sm"
     onToggle={e => { if (e.currentTarget.open && !rows && !busy) void request(); }}>
     <summary className="cursor-pointer py-2 text-base font-semibold">My addresses</summary>
     {busy && <p role="status">Please wait…</p>}
@@ -134,5 +145,6 @@ export default function AddressBook({ name, phone }: { name: string; phone?: str
       })}>+ Add address</button>
     </> : !busy && <button className={link} onClick={() => request()}>Load addresses</button>}
     {error && <p className="mt-2 text-red-700" role="alert">{error}</p>}
-  </details>;
+  </details>
+  </>;
 }

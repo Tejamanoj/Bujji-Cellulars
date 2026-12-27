@@ -1,5 +1,6 @@
 "use client";
 
+import { useCart } from "@/components/cart/CartProvider";
 import { Bell, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -50,6 +51,7 @@ async function enable(key?: string) {
 }
 
 export default function CustomerAlerts() {
+  const { showNotice } = useCart();
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<Feed>();
   const [busy, setBusy] = useState(false);
@@ -91,7 +93,7 @@ export default function CustomerAlerts() {
       url.searchParams.delete("alerts");
       history.replaceState(history.state, "", url);
     }
-    if (first || fromPush) {
+    if ((first && !data.enabled) || fromPush) {
       const showWelcome = first && !data.enabled;
       queueMicrotask(() => {
         setWelcome(showWelcome);
@@ -105,7 +107,11 @@ export default function CustomerAlerts() {
     setBusy(true);
     setMessage("");
     try {
-      if (action === "on") await enable(data.publicKey);
+      if (action === "on") {
+        await enable(data.publicKey);
+        dialog.current?.close();
+        showNotice("Notifications enabled.");
+      }
       if (action === "off") {
         await post({ action });
         const reg = await navigator.serviceWorker?.getRegistration(scope);
