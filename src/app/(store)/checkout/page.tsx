@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import {
@@ -24,6 +24,19 @@ import { formatINR } from "@/lib/utilities/cn";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import type { OrderRecord, StoreSettingsRecord } from "@/types/domain";
+
+const blank = {
+  fullName: "", phone: "", addressLine1: "", addressLine2: "",
+  city: "", state: "", postalCode: "", label: "Home",
+};
+type Saved = Omit<typeof blank, "addressLine2"> & {
+  id: string; isDefault: boolean; addressLine2: string | null;
+};
+type Place = { city: string; state: string };
+
+function deliveryFrom(row: Saved) {
+  return { ...row, addressLine2: row.addressLine2 ?? "" };
+}
 
 type UpiAppChoice = "gpay" | "phonepe" | "paytm" | "bhim" | "other" | "qr";
 
@@ -65,9 +78,9 @@ export default function CheckoutPage() {
     useCart();
 
   const [settings, setSettings] = useState<StoreSettingsRecord | null>(null);
-  const [customerName, setCustomerName] = useState("");
+  const [profile, setProfile] = useState({ fullName: "", phone: "" });
+  const [pickup, setPickup] = useState({ fullName: "", phone: "" });
   const [customerEmail, setCustomerEmail] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
   const [fulfillmentType, setFulfillmentType] = useState<
     "HOME_DELIVERY" | "STORE_PICKUP"
   >("HOME_DELIVERY");
@@ -77,11 +90,103 @@ export default function CheckoutPage() {
   );
   const [upiApp, setUpiApp] = useState<UpiAppChoice>("gpay");
 
-  const [addressLine1, setAddressLine1] = useState("");
-  const [addressLine2, setAddressLine2] = useState("");
-  const [city, setCity] = useState("");
-  const [stateName, setStateName] = useState("Telangana");
-  const [postalCode, setPostalCode] = useState("");
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const [selected, select] = useState("");
+  const [draft, setDraft] = useState(blank);
+  const [available, setAvailable] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [lookup, setLookup] = useState("");
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [hint, setHint] = useState("");
+  const touched = useRef(false);
+  const manual = useRef({ city: false, state: false });
+  const delivery = fulfillmentType === "HOME_DELIVERY";
+  const { addressLine1, addressLine2, city, state: stateName, postalCode } = draft;
+  const { fullName: customerName, phone: customerPhone } = delivery ? draft : pickup;
+
+  function change(values: Partial<typeof blank>) {
+    touched.current = true;
+    setDraft(old => ({ ...old, ...values }));
+    setMessage("");
+  }
+
+  function choose(id: string) {
+    const row = saved.find(entry => entry.id === id);
+    select(id);
+    setLookup("");
+    setHint("");
+    setPlaces([]);
+    change(row ? deliveryFrom(row) : { ...blank, ...profile });
+  }
+
+  async function saveAddress() {
+    if (saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/account/addresses", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save", address: draft }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setMessage(data.error || "Check the address fields."); return; }
+      const rows: Saved[] = data.addresses;
+      const added = rows.find(row => row.id === data.savedId);
+      setSaved(rows);
+      if (added) select(added.id);
+      setMessage("Address saved to your account.");
+    } catch {
+      setMessage("Could not confirm the save. Check My addresses before retrying.");
+    } finally { setSaving(false); }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/account/addresses", { cache: "no-store", signal })
+      .then(async res => {
+        if (!res.ok) throw new Error();
+        const { addresses }: { addresses: Saved[] } = await res.json();
+        if (signal.aborted) return;
+        setAvailable(true);
+        setSaved(addresses);
+        const first = addresses.find(row => row.isDefault) ?? addresses[0];
+        if (first && !touched.current) {
+          touched.current = true;
+          select(first.id);
+          setDraft(deliveryFrom(first));
+        }
+      })
+      .catch(() => {
+        if (!signal.aborted) setMessage("Saved addresses unavailable. Enter your delivery details below.");
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!/^[1-9]\d{5}$/.test(lookup)) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/account/pin?pin=" + lookup, { signal: controller.signal });
+        const options: Place[] = res.ok ? await res.json() : [];
+        if (controller.signal.aborted) return;
+        if (!options.length) throw new Error();
+        setPlaces(options);
+        setHint("Check your town and state before ordering.");
+        const flags = { ...manual.current };
+        setDraft(old => old.postalCode !== lookup ? old : {
+          ...old,
+          city: !flags.city && options.length === 1 ? options[0].city : old.city,
+          state: !flags.state && options.every(p => p.state === options[0].state) ? options[0].state : old.state,
+        });
+      } catch {
+        if (!controller.signal.aborted) setHint("Enter your town and state manually.");
+      }
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [lookup]);
 
   // Step 2 (UPI only, after pending order created)
   const [pendingOrder, setPendingOrder] = useState<OrderRecord | null>(null);
@@ -142,9 +247,11 @@ export default function CheckoutPage() {
           } | null
         ) => {
           if (data?.user) {
-            setCustomerName((v) => v || data.user?.name || "");
-            setCustomerEmail((v) => v || data.user?.email || "");
-            setCustomerPhone((v) => v || data.user?.phone || "");
+            const contact = { fullName: data.user.name || "", phone: data.user.phone || "" };
+            setProfile(contact);
+            setPickup(old => ({ fullName: old.fullName || contact.fullName, phone: old.phone || contact.phone }));
+            if (!touched.current) setDraft(old => ({ ...old, ...contact }));
+            setCustomerEmail(v => v || data.user?.email || "");
           }
         }
       )
@@ -183,6 +290,13 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || submitting) return;
+    if (delivery && paymentMethod === "CASH_ON_DELIVERY" && settings?.codEligibleLocations != null &&
+        !settings.codEligibleLocations.split(/[,\n]+/).some(value =>
+          !!value.trim() && [postalCode, city.trim().toLowerCase()].includes(value.trim().toLowerCase()))) {
+      setError("Cash on delivery is unavailable here. Choose UPI or store pickup.");
+      return;
+    }
     setError("");
     setSubmitting(true);
     try {
@@ -672,14 +786,16 @@ export default function CheckoutPage() {
                 required
                 placeholder="Full Name"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                disabled={saving}
+                onChange={e => delivery ? change({ fullName: e.target.value }) : setPickup({ ...pickup, fullName: e.target.value })}
                 className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
               />
               <input
                 required
                 placeholder="Mobile Number"
                 value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
+                disabled={saving}
+                onChange={e => delivery ? change({ phone: e.target.value }) : setPickup({ ...pickup, phone: e.target.value })}
                 className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
               />
               <input
@@ -738,42 +854,68 @@ export default function CheckoutPage() {
             </div>
 
             {fulfillmentType === "HOME_DELIVERY" && (
-              <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-                <input
-                  required
-                  placeholder="Address Line 1"
-                  value={addressLine1}
-                  onChange={(e) => setAddressLine1(e.target.value)}
-                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none sm:col-span-2"
-                />
-                <input
-                  placeholder="Landmark / Area (Optional)"
-                  value={addressLine2}
-                  onChange={(e) => setAddressLine2(e.target.value)}
-                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none sm:col-span-2"
-                />
-                <input
-                  required
-                  placeholder="City"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                />
-                <input
-                  required
-                  placeholder="State"
-                  value={stateName}
-                  onChange={(e) => setStateName(e.target.value)}
-                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                />
-                <input
-                  required
-                  placeholder="PIN Code"
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  className="h-11 rounded-xl border border-[#E5E7EB] px-3.5 text-sm focus:border-[#2563EB] focus:outline-none"
-                />
-              </div>
+              <fieldset disabled={saving || submitting} className="min-w-0 space-y-4">
+                <legend className="font-semibold">Delivery address</legend>
+                {saved.length > 0 && (
+                  <label className="block text-sm">Choose an address
+                    <select className="mt-1 w-full rounded-xl border border-gray-200 p-3 text-base"
+                      value={selected} onChange={e => choose(e.target.value)}>
+                      {saved.map(row => <option key={row.id} value={row.id}>
+                        {row.label}{row.isDefault ? " (default)" : ""} · {row.addressLine1}, {row.city} {row.postalCode}
+                      </option>)}
+                      <option value="">+ New address</option>
+                    </select>
+                  </label>
+                )}
+                {selected && <p className="text-sm text-slate-600">
+                  Deliver to {customerName} · {customerPhone}. Edits apply to this order only.
+                </p>}
+                <div className="grid min-w-0 gap-3 text-sm sm:grid-cols-2 [&_input]:mt-1 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-gray-200 [&_input]:p-3 [&_input]:text-base">
+                  <label className="sm:col-span-2">House number and street
+                    <input required minLength={4} maxLength={200} autoComplete="shipping address-line1"
+                      value={addressLine1} onChange={e => change({ addressLine1: e.target.value })} />
+                  </label>
+                  <label className="sm:col-span-2">Area or landmark (optional)
+                    <input maxLength={200} autoComplete="shipping address-line2"
+                      value={addressLine2} onChange={e => change({ addressLine2: e.target.value })} />
+                  </label>
+                  <label>PIN code
+                    <input required inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6}
+                      autoComplete="shipping postal-code" value={postalCode} onChange={e => {
+                        const pin = e.target.value.replace(/\D/g, "");
+                        if (pin === postalCode) return;
+                        manual.current = { city: false, state: false };
+                        setPlaces([]); setHint(""); setLookup(pin);
+                        change({ postalCode: pin, city: "", state: "" });
+                      }} />
+                  </label>
+                  {places.length > 1 && <label>Post office (optional)
+                    <select className="mt-1 w-full rounded-xl border border-gray-200 p-3 text-base"
+                      value="" onChange={e => { if (e.target.value) change(places[Number(e.target.value)]); }}>
+                      <option value="">Choose location</option>
+                      {places.map((p, i) => <option key={i} value={i}>{p.city}, {p.state}</option>)}
+                    </select>
+                  </label>}
+                  {hint && <p role="status" className="text-slate-600 sm:col-span-2">{hint}</p>}
+                  <label>Village, town or city
+                    <input required minLength={2} maxLength={100} value={city}
+                      onChange={e => { manual.current.city = true; change({ city: e.target.value }); }} />
+                  </label>
+                  <label>State or union territory
+                    <input required minLength={2} maxLength={100} value={stateName}
+                      onChange={e => { manual.current.state = true; change({ state: e.target.value }); }} />
+                  </label>
+                </div>
+                {!selected && available && <div className="flex flex-wrap items-center gap-3">
+                  <select aria-label="Address label" className="rounded-xl border border-gray-200 p-3"
+                    value={draft.label} onChange={e => change({ label: e.target.value })}>
+                    <option>Home</option><option>Work</option><option>Other</option>
+                  </select>
+                  <button type="button" className="rounded-xl bg-blue-50 px-4 py-3 font-semibold text-blue-700"
+                    onClick={saveAddress}>{saving ? "Saving…" : "Save address"}</button>
+                </div>}
+                {message && <p role="status" className="text-sm">{message}</p>}
+              </fieldset>
             )}
           </div>
 
@@ -911,7 +1053,7 @@ export default function CheckoutPage() {
             <Button
               type="submit"
               size="lg"
-              disabled={submitting}
+              disabled={submitting || saving}
               className="w-full"
             >
               {submitting

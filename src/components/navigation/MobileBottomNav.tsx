@@ -36,7 +36,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Mobile Navigation"
-      className="fixed inset-x-3 bottom-[calc(3rem+env(safe-area-inset-bottom))] z-40 rounded-2xl border border-[#E5E7EB] bg-white/95 shadow-lg shadow-[#111827]/8 backdrop-blur-md lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E5E7EB] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
       <div className="grid h-14 grid-cols-5 items-center px-1">
         {ITEMS.map((item) => {

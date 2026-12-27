@@ -41,14 +41,43 @@ function RepairsContent() {
   const searchParams = useSearchParams();
   const initialRef = searchParams.get("ref") || "";
 
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
+  const [profile, setProfile] = useState<{
+    name: string; phone: string | null; email: string;
+  } | null>(null);
+  // Undefined means untouched. An intentionally cleared field must stay empty.
+  const [nameEdit, setCustomerName] = useState<string>();
+  const [phoneEdit, setCustomerPhone] = useState<string>();
+  const [emailEdit, setCustomerEmail] = useState<string>();
+  const customerName = nameEdit ?? profile?.name ?? "";
+  const customerPhone = phoneEdit ?? profile?.phone ?? "";
+  const customerEmail = emailEdit ?? profile?.email ?? "";
+
+  function restoreContact() {
+    setCustomerName(undefined);
+    setCustomerPhone(undefined);
+    setCustomerEmail(undefined);
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/account/repair-contact", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!controller.signal.aborted && data?.contact) setProfile(data.contact);
+      })
+      .catch(() => {
+        // Keep manual entry available if the profile cannot be loaded.
+      });
+    return () => controller.abort();
+  }, []);
   const [mobileBrand, setMobileBrand] = useState("Apple");
   const [deviceModel, setDeviceModel] = useState("");
   const [repairCategory, setRepairCategory] = useState<RepairCategory>("DISPLAY_REPLACEMENT");
   const [issueDescription, setIssueDescription] = useState("");
-  const [preferredDate, setPreferredDate] = useState("2026-12-28");
+  const [preferredDate, setPreferredDate] = useState("");
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
 
@@ -56,7 +85,7 @@ function RepairsContent() {
   const [bookingError, setBookingError] = useState("");
   const [createdBooking, setCreatedBooking] = useState<RepairBookingRecord | null>(null);
 
-  const [trackQuery, setTrackQuery] = useState(initialRef || "REP-2026-1001");
+  const [trackQuery, setTrackQuery] = useState(initialRef || "");
   const [tracked, setTracked] = useState<RepairBookingRecord | null>(null);
   const [trackError, setTrackError] = useState("");
   const [trackingLoading, setTrackingLoading] = useState(false);
@@ -225,6 +254,8 @@ function RepairsContent() {
                 variant="outline"
                 onClick={() => {
                   setCreatedBooking(null);
+                  restoreContact();
+                  setPreferredDate("");
                   setDeviceModel("");
                   setIssueDescription("");
                   setImageUrls([]);
@@ -353,14 +384,26 @@ function RepairsContent() {
                 )}
               </div>
 
+              {profile && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm">
+                  <p>Contact details for this repair only. You can edit them below.</p>
+                  {(nameEdit !== undefined || phoneEdit !== undefined || emailEdit !== undefined) && (
+                    <button type="button" className="py-2 font-semibold text-blue-700" onClick={restoreContact}>
+                      Use my details
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
-                    Your Name
+                  <label htmlFor="repair-name" className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                    Contact name
                   </label>
                   <input
                     type="text"
                     required
+                    id="repair-name"
+                    autoComplete="name"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Full name"
@@ -368,12 +411,14 @@ function RepairsContent() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                  <label htmlFor="repair-tel" className="mb-1.5 block text-xs font-semibold text-[#111827]">
                     Mobile Number
                   </label>
                   <input
                     type="tel"
                     required
+                    id="repair-tel"
+                    autoComplete="tel"
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="+91 98480 12345"
@@ -381,11 +426,13 @@ function RepairsContent() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#111827]">
+                  <label htmlFor="repair-email" className="mb-1.5 block text-xs font-semibold text-[#111827]">
                     Email (Optional)
                   </label>
                   <input
                     type="email"
+                    id="repair-email"
+                    autoComplete="email"
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     placeholder="you@example.com"
@@ -416,7 +463,7 @@ function RepairsContent() {
                 Track Repair Status
               </h2>
               <p className="mt-1 text-xs text-[#64748B]">
-                Enter your reference number (try <code className="font-mono text-[#2563EB]">REP-2026-1001</code>) or phone number.
+                Enter your reference number or phone number.
               </p>
             </div>
 
@@ -433,7 +480,7 @@ function RepairsContent() {
                   type="text"
                   value={trackQuery}
                   onChange={(e) => setTrackQuery(e.target.value)}
-                  placeholder="REP-2026-1001"
+                  placeholder="Reference number or phone"
                   className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-white pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
                 />
               </div>

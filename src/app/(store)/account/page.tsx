@@ -1,5 +1,6 @@
 "use client";
 
+import AddressBook from "./AddressBook";
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import styles from "./login.module.css";
@@ -469,6 +470,8 @@ export default function AccountPage() {
           </Button>
         </div>
       </div>
+
+      {user.role === "CUSTOMER" && <AddressBook key={user.id} name={user.name} phone={user.phone} />}
 
       {/* Tabs */}
       <div className="mt-8 flex gap-2 border-b border-[#E5E7EB] pb-3">
