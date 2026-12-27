@@ -99,6 +99,7 @@ model Role {
 }
 
 model User {
+  googleSub String? @unique
   customerAlerts CustomerAlert[]
   customerDevices CustomerDevice[]
   id                    String                 @id @default(cuid())

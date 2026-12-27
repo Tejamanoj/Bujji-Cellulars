@@ -3,6 +3,7 @@
 import AddressBook from "./AddressBook";
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
+import GoogleButton from "./GoogleButton";
 import styles from "./login.module.css";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -172,14 +173,14 @@ export default function AccountPage() {
     };
   }, []);
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const authenticate = async (credential?: string) => {
+    if (submitting) return;
     setAuthError("");
     setSubmitting(true);
     try {
-      const endpoint =
+      const endpoint = credential ? "/api/auth/google" :
         authTab === "login" ? "/api/auth/login" : "/api/auth/register";
-      const payload =
+      const payload = credential ? { credential } :
         authTab === "login"
           ? { email, password }
           : { name, email, phone, password };
@@ -192,6 +193,7 @@ export default function AccountPage() {
       const data = (await res.json()) as {
         error?: string;
         mfaRequired?: boolean;
+        created?: boolean;
         user?: { role?: string };
       };
       if (!res.ok) {
@@ -203,10 +205,10 @@ export default function AccountPage() {
         window.location.replace("/admin/login?step=verify");
         return;
       }
-      if (authTab === "register") {
+      if (credential ? data.created : authTab === "register") {
         try {
           window.localStorage.setItem("bc_existing_customer", "1");
-          if (authTab === "register") window.sessionStorage.setItem("bc_new_customer", "1");
+          window.sessionStorage.setItem("bc_new_customer", "1");
         } catch {
           // Ignore storage errors
         }
@@ -325,7 +327,8 @@ export default function AccountPage() {
             <span className={`absolute bottom-0 h-0.5 w-1/2 bg-blue-600 motion-safe:transition-transform ${authTab === "register" ? "translate-x-full" : ""}`} />
           </div>
 
-          <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3">
+          <GoogleButton disabled={submitting} onToken={authenticate} />
+          <form onSubmit={e => { e.preventDefault(); void authenticate(); }} className="mt-4 space-y-3">
             {authTab === "register" && (
               <div className={styles.names}>
                 <div>
