@@ -140,8 +140,8 @@ export async function POST(req: Request) {
       }> = [];
 
       for (const item of parsed.items) {
-        const product = await tx.product.findUnique({
-          where: { id: item.productId, isActive: true, ...catalogFilter },
+        const product = await tx.product.findFirst({
+          where: { id: item.productId, isActive: true, isDemo: false, ...catalogFilter, slug: { not: { startsWith: "demo-" } } },
           select: { id: true, name: true, purchasePrice: true },
         });
         if (!product) {

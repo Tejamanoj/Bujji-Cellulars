@@ -22,6 +22,7 @@ export default function CartPage() {
     subtotal,
     couponCode,
     couponDiscount,
+    couponPending,
     mounted,
     updateQuantity,
     removeItem,
@@ -59,7 +60,7 @@ export default function CartPage() {
         setCouponError(data.error || "Invalid coupon code.");
         applyCouponState("", 0);
       } else if (data.coupon) {
-        applyCouponState(data.coupon.code, data.discount || 0);
+        applyCouponState(data.coupon.code, data.discount || 0, subtotal);
       }
     } catch {
       setCouponError("Unable to validate coupon right now.");
@@ -266,7 +267,8 @@ export default function CartPage() {
                 </div>
               </div>
 
-              {!checks || checks.some(c => c.error) ? (
+              {couponPending || applyingCoupon ? <p role="status">Checking your coupon…</p> :
+              !checks || checks.some(c => c.error) ? (
                 <button type="button" className="w-full rounded-xl bg-blue-50 p-3 text-blue-700" onClick={reload}>
                   {checks ? "Check stock again" : "Checking stock…"}
                 </button>

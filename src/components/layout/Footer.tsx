@@ -16,11 +16,14 @@ async function loadPublicFooterSettings() {
 }
 
 const SHOP_LINKS = [
+  { label: "Screen Protectors", href: "/shop?category=screen-protectors" },
+  { label: "Batteries", href: "/shop?category=batteries" },
+  { label: "Refrigerators", href: "/shop?category=refrigerators" },
   { label: "Smartphones", href: "/shop?category=smartphones" },
   { label: "Mobile Accessories", href: "/shop?category=mobile-accessories" },
-  { label: "Back Covers & Glass", href: "/shop?category=back-covers" },
-  { label: "Inverters & Batteries", href: "/shop?category=inverters" },
-  { label: "Smart TVs & Fridges", href: "/shop?category=televisions" },
+  { label: "Back Covers", href: "/shop?category=back-covers" },
+  { label: "Inverters", href: "/shop?category=inverters" },
+  { label: "Smart TVs", href: "/shop?category=televisions" },
 ];
 
 const SERVICE_LINKS = [

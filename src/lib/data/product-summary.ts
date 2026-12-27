@@ -4,6 +4,7 @@ import type { ProductSummary } from "@/types/store";
 export function toSummary(p: ProductRecord): ProductSummary {
   return {
     id: p.id,
+    isDemo: p.isDemo,
     slug: p.slug,
     name: p.name,
     brand: p.brand,

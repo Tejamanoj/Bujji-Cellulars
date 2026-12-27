@@ -44,18 +44,23 @@ async function runDatabaseConcurrencyTest() {
   const createdOrderIds: string[] = [];
   let succeeded = 0;
   let rejected = 0;
+  let buyer: { id: string } | undefined;
 
   try {
+    buyer = await createCheckoutCustomer();
+    const buyerId = buyer.id;
     const results = await Promise.allSettled(
       Array.from({ length: buyers }, (_, i) =>
         placeOrderTransaction({
+          checkoutKey: crypto.randomUUID(),
+          expectedTotal: Number(product.sellingPrice),
           customerName: `Load Tester ${i + 1}`,
           customerEmail: `loadtest${i + 1}@example.com`,
           customerPhone: "+919800000000",
           fulfillmentType: "STORE_PICKUP",
           upiReference: `TESTUTR${Date.now()}${i}${crypto.randomBytes(2).toString("hex")}`,
           items: [{ productId: product.id, quantity: 1 }],
-        })
+        }, buyerId)
       )
     );
 
@@ -88,6 +93,7 @@ async function runDatabaseConcurrencyTest() {
       await prisma.order.deleteMany({ where: { id: { in: createdOrderIds } } });
     }
     await prisma.product.delete({ where: { id: product.id } });
+    if (buyer) await prisma.user.delete({ where: { id: buyer.id } });
   }
 }
 
@@ -135,7 +141,23 @@ async function runHttpStage(baseUrl: string, concurrency: number, roundsPerUser:
   );
 }
 
+async function createCheckoutCustomer() {
+  return prisma.user.create({
+    data: {
+      name: "Checkout Test",
+      email: "checkout-" + crypto.randomUUID() + "@example.invalid",
+      passwordHash: "disabled-test-account",
+      role: { connect: { name: "CUSTOMER" } },
+    },
+    select: { id: true },
+  });
+}
+
 async function main() {
+  const host = new URL(process.env.DATABASE_URL ?? "").hostname;
+  if (!["localhost", "127.0.0.1", "[::1]", "ep-lucky-smoke-bs1z3o4v-pooler.c-7.ap-southeast-1.aws.neon.tech"].includes(host)) {
+    throw new Error("Use the staging or local test database only.");
+  }
   const baseUrl = process.env.BASE_URL || "http://localhost:3000";
   await runDatabaseConcurrencyTest();
 

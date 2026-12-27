@@ -1,4 +1,5 @@
 import { catalogFilter, demoCustomer, demoOrder, demoRepair, isDemoOffer, isDemoProduct } from "./demo-records";
+import { checkoutId, holdVariant, releaseVariant } from "./checkout-guards";
 import crypto from "crypto";
 import {
   FulfillmentType,
@@ -109,6 +110,7 @@ export async function releaseExpiredReservations(
 
         for (const item of order.items) {
           if (!item.productId) continue;
+          await releaseVariant(tx, item);
           await tx.$executeRaw`
             UPDATE "Inventory"
             SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
@@ -217,6 +219,7 @@ function computeAvailability(
 }
 
 function mapPrismaProduct(p: {
+  isDemo?: boolean;
   id: string;
   name: string;
   slug: string;
@@ -268,6 +271,7 @@ function mapPrismaProduct(p: {
     name: p.name,
     slug: p.slug,
     model: p.model,
+    isDemo: p.isDemo,
     brand: p.brand.name,
     brandSlug: p.brand.slug,
     category: p.category.name,
@@ -306,6 +310,69 @@ function mapPrismaProduct(p: {
   };
 }
 
+async function readStoreSettings(): Promise<StoreSettingsRecord | null> {
+  let data: StoreSettingsRecord | null = null;
+  if (await isDatabaseAvailable()) {
+    const s = await prisma.storeSettings.findUnique({
+      where: { id: "default" },
+      select: {
+        storeName: true,
+        upiId: true,
+        upiDisplayName: true,
+        upiEnabled: true,
+        codEnabled: true,
+        paymentInstructions: true,
+        maxCodAmount: true,
+        codFee: true,
+        codEligibleLocations: true,
+        instagramUrl: true,
+        instagramEnabled: true,
+        facebookUrl: true,
+        facebookEnabled: true,
+        youtubeUrl: true,
+        youtubeEnabled: true,
+        freeDeliveryAbove: true,
+        standardDeliveryFee: true,
+        storeAddress: true,
+        storePhone: true,
+        storeEmail: true,
+      },
+    });
+    if (s) {
+      data = {
+        storeName: s.storeName,
+        upiId: s.upiId,
+        upiDisplayName: s.upiDisplayName,
+        upiEnabled: s.upiEnabled,
+        codEnabled: s.codEnabled,
+        paymentInstructions: s.paymentInstructions,
+        maxCodAmount: Number(s.maxCodAmount.toString()),
+        codFee: Number(s.codFee.toString()),
+        codEligibleLocations: s.codEligibleLocations,
+        instagramUrl: s.instagramUrl,
+        instagramEnabled: s.instagramEnabled,
+        facebookUrl: s.facebookUrl,
+        facebookEnabled: s.facebookEnabled,
+        youtubeUrl: s.youtubeUrl,
+        youtubeEnabled: s.youtubeEnabled,
+        freeDeliveryAbove: Number(s.freeDeliveryAbove.toString()),
+        standardDeliveryFee: Number(s.standardDeliveryFee.toString()),
+        storeAddress: s.storeAddress,
+        storePhone: s.storePhone,
+        storeEmail: s.storeEmail,
+      };
+    }
+  }
+  return data;
+}
+
+// Checkout must use current payment details and fees from the store.
+export async function getCheckoutSettings() {
+  const data = await readStoreSettings();
+  if (!data) throw new HttpError("Checkout settings unavailable. Please retry.", 503);
+  return data;
+}
+
 export async function getStoreSettings(): Promise<StoreSettingsRecord> {
   const now = performance.now();
   if (cachedSettings && now - cachedSettings.ts < 60_000) {
@@ -316,58 +383,7 @@ export async function getStoreSettings(): Promise<StoreSettingsRecord> {
   }
 
   pendingSettingsPromise = (async () => {
-    let data: StoreSettingsRecord | null = null;
-    if (await isDatabaseAvailable()) {
-      const s = await prisma.storeSettings.findUnique({
-        where: { id: "default" },
-        select: {
-          storeName: true,
-          upiId: true,
-          upiDisplayName: true,
-          upiEnabled: true,
-          codEnabled: true,
-          paymentInstructions: true,
-          maxCodAmount: true,
-          codFee: true,
-          codEligibleLocations: true,
-          instagramUrl: true,
-          instagramEnabled: true,
-          facebookUrl: true,
-          facebookEnabled: true,
-          youtubeUrl: true,
-          youtubeEnabled: true,
-          freeDeliveryAbove: true,
-          standardDeliveryFee: true,
-          storeAddress: true,
-          storePhone: true,
-          storeEmail: true,
-        },
-      });
-      if (s) {
-        data = {
-          storeName: s.storeName,
-          upiId: s.upiId,
-          upiDisplayName: s.upiDisplayName,
-          upiEnabled: s.upiEnabled,
-          codEnabled: s.codEnabled,
-          paymentInstructions: s.paymentInstructions,
-          maxCodAmount: Number(s.maxCodAmount.toString()),
-          codFee: Number(s.codFee.toString()),
-          codEligibleLocations: s.codEligibleLocations,
-          instagramUrl: s.instagramUrl,
-          instagramEnabled: s.instagramEnabled,
-          facebookUrl: s.facebookUrl,
-          facebookEnabled: s.facebookEnabled,
-          youtubeUrl: s.youtubeUrl,
-          youtubeEnabled: s.youtubeEnabled,
-          freeDeliveryAbove: Number(s.freeDeliveryAbove.toString()),
-          standardDeliveryFee: Number(s.standardDeliveryFee.toString()),
-          storeAddress: s.storeAddress,
-          storePhone: s.storePhone,
-          storeEmail: s.storeEmail,
-        };
-      }
-    }
+    let data = await readStoreSettings();
     if (!data) {
       const db = await readLocalStore();
       data = db.settings;
@@ -449,6 +465,7 @@ export async function listProducts(filters?: {
             name: true,
             slug: true,
             model: true,
+            isDemo: true,
             description: true,
             specifications: true,
             sellingPrice: true,
@@ -497,6 +514,9 @@ export async function listProducts(filters?: {
         loaded = rows.map(row => {
           const product = mapPrismaProduct(row);
           product.stockQuantity = Math.max(0, product.stockQuantity - (row.inventory?.reservedQuantity ?? 0));
+          if (product.variants.length === 1 && product.variants[0].name === "Standard") {
+            product.variants[0].stockQuantity = product.stockQuantity;
+          }
           return product;
         });
       } else {
@@ -1002,6 +1022,8 @@ export async function createCustomization(
 
 export async function placeOrderTransaction(
   input: {
+    checkoutKey: string;
+    expectedTotal: number;
     customerName: string;
     customerEmail: string;
     customerPhone: string;
@@ -1020,7 +1042,12 @@ export async function placeOrderTransaction(
   },
   userId?: string
 ): Promise<OrderRecord> {
-  const settings = await getStoreSettings();
+  if (!userId || !input.checkoutKey) throw new HttpError("Please refresh checkout.", 400);
+  const id = checkoutId(userId, input.checkoutKey);
+  const duplicate = () => new HttpError("This cart was already ordered. Check My Orders before trying again.", 409);
+  if (!await isDatabaseAvailable()) throw new HttpError("Checkout unavailable. Please retry.", 503);
+  if (await prisma.order.findUnique({ where: { id }, select: { id: true } })) throw duplicate();
+  const settings = await getCheckoutSettings();
   const paymentMethod = input.paymentMethod || "UPI_QR";
   const normalizedRef = normalizeUpiReference(input.upiReference);
 
@@ -1034,7 +1061,7 @@ export async function placeOrderTransaction(
   await maybeReleaseExpiredReservations(30);
   const orderNumber = `BC-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
-  if (await isDatabaseAvailable()) {
+  {
     const result = await prisma.$transaction(async (tx) => {
       if (paymentMethod === "UPI_QR" && normalizedRef) {
         const dup = await tx.payment.findFirst({
@@ -1053,6 +1080,7 @@ export async function placeOrderTransaction(
       }
       let subtotal = 0;
       const lineItems: {
+        id?: string;
         productId?: string;
         variantId?: string;
         customizationId?: string;
@@ -1068,7 +1096,7 @@ export async function placeOrderTransaction(
       for (const item of input.items) {
         if (item.customizationId) {
           const cust = await tx.customization.findUnique({
-            where: { id: item.customizationId },
+            where: { id: item.customizationId, userId, orderId: null },
           });
           if (!cust) throw new Error("Custom cover design not found.");
           const unitPrice = Number(cust.unitPrice.toString());
@@ -1106,15 +1134,15 @@ export async function placeOrderTransaction(
           if (reservedRows === 0) {
             throw new Error(`Insufficient stock for ${prod.name}. Another customer just reserved it.`);
           }
-          const variant = item.variantId
-            ? prod.variants.find((v) => v.id === item.variantId)
-            : undefined;
+          const heldId = await holdVariant(tx, prod.id, prod.variants, item.variantId, item.quantity);
+          const variant = prod.variants.find(v => v.id === item.variantId);
           const unitPrice = variant?.priceOverride
             ? Number(variant.priceOverride.toString())
             : Number(prod.sellingPrice.toString());
           const totalPrice = unitPrice * item.quantity;
           subtotal += totalPrice;
           lineItems.push({
+            id: heldId,
             productId: prod.id,
             variantId: variant?.id,
             productName: prod.name,
@@ -1137,11 +1165,15 @@ export async function placeOrderTransaction(
         const coupon = await tx.coupon.findUnique({
           where: { code: input.couponCode.trim().toUpperCase() },
         });
-        if (coupon && !isDemoOffer(coupon) && coupon.isActive && subtotal >= Number(coupon.minOrderValue.toString())) {
+        if (!coupon || isDemoOffer(coupon) || !coupon.isActive ||
+            (coupon.expiresAt && coupon.expiresAt.getTime() <= Date.now()) ||
+            subtotal < Number(coupon.minOrderValue)) {
+          throw new HttpError("Coupon no longer applies. Remove or reapply it in your cart.", 409);
+        } else {
           couponId = coupon.id;
           couponCodeUsed = coupon.code;
           if (coupon.discountType === "PERCENT") {
-            const raw = (subtotal * Number(coupon.discountValue.toString())) / 100;
+            const raw = Math.round((subtotal * Number(coupon.discountValue.toString())) / 100);
             const cap = coupon.maxDiscount ? Number(coupon.maxDiscount.toString()) : raw;
             discountAmount = Math.min(raw, cap);
           } else {
@@ -1163,6 +1195,10 @@ export async function placeOrderTransaction(
         0,
         subtotal - discountAmount + deliveryFee + codFee
       );
+
+      if (Math.round(totalAmount * 100) !== Math.round(input.expectedTotal * 100)) {
+        throw new HttpError("The total changed. Refresh checkout or remove and re-add items to get current prices.", 409);
+      }
 
       // Server-side COD eligibility checks
       if (paymentMethod === "CASH_ON_DELIVERY") {
@@ -1229,6 +1265,7 @@ export async function placeOrderTransaction(
 
       const created = await tx.order.create({
         data: {
+          id,
           orderNumber,
           userId: userId ?? null,
           customerName: input.customerName,
@@ -1264,10 +1301,11 @@ export async function placeOrderTransaction(
       });
 
       if (customizationIds.length > 0) {
-        await tx.customization.updateMany({
-          where: { id: { in: customizationIds } },
+        const linked = await tx.customization.updateMany({
+          where: { id: { in: customizationIds }, userId, orderId: null },
           data: { orderId: created.id },
         });
+        if (linked.count !== customizationIds.length) throw new HttpError("Design already ordered.", 409);
       }
 
       return {
@@ -1321,7 +1359,10 @@ export async function placeOrderTransaction(
         createdAt: created.createdAt.toISOString(),
         updatedAt: created.updatedAt.toISOString(),
       };
-    }, { maxWait: 10_000, timeout: 15_000 });
+    }, { maxWait: 10_000, timeout: 15_000 }).catch(async error => {
+      if (await prisma.order.findUnique({ where: { id }, select: { id: true } })) throw duplicate();
+      throw error;
+    });
     invalidateCatalogCache();
     notifyCustomer("PLACED", result.id);
     void emitAdminNotification({
@@ -1343,123 +1384,6 @@ export async function placeOrderTransaction(
     return result;
   }
 
-  return mutateLocalStore((db) => {
-    let subtotal = 0;
-    const lineItems: OrderRecord["items"] = [];
-    const linkedCustomizationIds: string[] = [];
-
-    for (const item of input.items) {
-      if (item.customizationId) {
-        const cust = db.customizations.find((c) => c.id === item.customizationId);
-        if (!cust) throw new Error("Custom cover design not found.");
-        const totalPrice = cust.unitPrice * item.quantity;
-        subtotal += totalPrice;
-        linkedCustomizationIds.push(cust.id);
-        lineItems.push({
-          id: `oi-${crypto.randomUUID().slice(0, 8)}`,
-          customizationId: cust.id,
-          productName: `Custom Cover — ${cust.mobileBrand} ${cust.mobileModel}`,
-          variantLabel: cust.coverType,
-          quantity: item.quantity,
-          unitPrice: cust.unitPrice,
-          totalPrice,
-        });
-      } else if (item.productId) {
-        const prod = db.products.find((p) => p.id === item.productId && p.isActive && !isDemoProduct(p));
-        if (!prod) throw new Error("Product unavailable.");
-        if (prod.stockQuantity < item.quantity) {
-          throw new Error(`Insufficient stock for ${prod.name}. Only ${prod.stockQuantity} left.`);
-        }
-        const variant = item.variantId
-          ? prod.variants.find((v) => v.id === item.variantId)
-          : undefined;
-        const unitPrice = variant?.priceOverride ?? prod.sellingPrice;
-        const totalPrice = unitPrice * item.quantity;
-        subtotal += totalPrice;
-        lineItems.push({
-          id: `oi-${crypto.randomUUID().slice(0, 8)}`,
-          productId: prod.id,
-          variantId: variant?.id || null,
-          productName: prod.name,
-          variantLabel: variant?.name || null,
-          quantity: item.quantity,
-          unitPrice,
-          totalPrice,
-        });
-      }
-    }
-
-    if (lineItems.length === 0) {
-      throw new Error("No valid order items provided.");
-    }
-
-    let discountAmount = 0;
-    let couponCodeUsed: string | null = null;
-    if (input.couponCode) {
-      const cpn = db.coupons.find(
-        (c) => c.code === input.couponCode?.trim().toUpperCase() && c.isActive
-      );
-      if (cpn && !isDemoOffer(cpn) && subtotal >= cpn.minOrderValue) {
-        couponCodeUsed = cpn.code;
-        if (cpn.discountType === "PERCENT") {
-          const raw = (subtotal * cpn.discountValue) / 100;
-          discountAmount = Math.min(raw, cpn.maxDiscount ?? raw);
-        } else {
-          discountAmount = cpn.discountValue;
-        }
-        discountAmount = Math.min(discountAmount, subtotal);
-      }
-    }
-
-    const deliveryFee =
-      input.fulfillmentType === "STORE_PICKUP" || subtotal >= db.settings.freeDeliveryAbove
-        ? 0
-        : db.settings.standardDeliveryFee;
-
-    const totalAmount = Math.max(0, subtotal - discountAmount + deliveryFee);
-    const now = new Date().toISOString();
-    const orderId = `ord-${crypto.randomUUID().slice(0, 8)}`;
-
-    const order: OrderRecord = {
-      id: orderId,
-      orderNumber,
-      userId: userId ?? null,
-      customerName: input.customerName,
-      customerEmail: input.customerEmail,
-      customerPhone: input.customerPhone,
-      fulfillmentType: input.fulfillmentType,
-      shippingAddress: input.shippingAddress ?? null,
-      status: "PENDING_PAYMENT",
-      subtotal,
-      deliveryFee,
-      discountAmount,
-      totalAmount,
-      couponCode: couponCodeUsed,
-      stockDeducted: false,
-      stockRestored: false,
-      items: lineItems,
-      payment: {
-        id: `pay-${crypto.randomUUID().slice(0, 8)}`,
-        method: "UPI_QR",
-        status: "PENDING_VERIFICATION",
-        amount: totalAmount,
-        upiReference: input.upiReference,
-        screenshotUrl: input.screenshotUrl || null,
-        verifiedAt: null,
-        verificationNotes: null,
-      },
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    for (const cid of linkedCustomizationIds) {
-      const cust = db.customizations.find((c) => c.id === cid);
-      if (cust) cust.orderId = orderId;
-    }
-
-    db.orders.unshift(order);
-    return order;
-  });
 }
 
 export async function requestOrderCancellation(
@@ -1476,7 +1400,7 @@ export async function requestOrderCancellation(
       throw new Error("This order can no longer be cancelled.");
     }
     const updated = await prisma.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: existing.status },
       data: {
         status: OrderStatus.CANCELLATION_REQUESTED,
         cancellationReason: reason,
@@ -1565,6 +1489,7 @@ export async function submitOrderPaymentProof(
   }
 
   const txResult = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
     const order = await tx.order.findUnique({
       where: { id: orderId },
       include: { payment: true },
@@ -1579,7 +1504,7 @@ export async function submitOrderPaymentProof(
       return { kind: "WRONG_METHOD" as const };
     }
     if (
-      order.status === OrderStatus.CANCELLED ||
+      order.status !== OrderStatus.PENDING_PAYMENT ||
       order.payment.status === PaymentStatus.VERIFIED ||
       order.payment.status === PaymentStatus.REFUNDED ||
       order.payment.status === PaymentStatus.UNDER_INVESTIGATION
@@ -1698,6 +1623,7 @@ export async function verifyOrderPaymentAdmin(
 ) {
   if (await isDatabaseAvailable()) {
     const txResult = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
       const order = await tx.order.findUnique({
         where: { id: orderId },
         include: { items: true, payment: true },
@@ -1714,6 +1640,47 @@ export async function verifyOrderPaymentAdmin(
           ...existing,
           { status, note, actorId: adminId, at: new Date().toISOString() },
         ];
+      };
+
+      const deductReserved = async () => {
+        // Deduct inventory atomically on payment verification / order confirmation
+        for (const item of order.items) {
+          if (!item.productId) continue;
+          const updatedRows = await tx.$queryRaw<
+            { id: string; stockQuantity: number; lowStockThreshold: number }[]
+          >`
+            UPDATE "Inventory"
+            SET "stockQuantity" = "stockQuantity" - ${item.quantity},
+                "reservedQuantity" = "reservedQuantity" - ${item.quantity},
+                "updatedAt" = NOW()
+            WHERE "productId" = ${item.productId}
+              AND "stockQuantity" >= ${item.quantity} AND "reservedQuantity" >= ${item.quantity}
+            RETURNING "id", "stockQuantity", "lowStockThreshold"
+          `;
+          const invRow = updatedRows[0];
+          if (!invRow) {
+            throw new Error(`Insufficient stock for ${item.productName} during confirmation.`);
+          }
+          const newBalance = invRow.stockQuantity;
+          await tx.product.update({
+            where: { id: item.productId },
+            data: {
+              availabilityStatus: computeAvailability(newBalance, invRow.lowStockThreshold),
+            },
+          });
+          await tx.inventoryTransaction.create({
+            data: {
+              inventoryId: invRow.id,
+              type: InventoryTransactionType.ORDER_CONFIRMATION_DEDUCTION,
+              quantity: -item.quantity,
+              balanceAfter: newBalance,
+              reason: `Confirmed order ${order.orderNumber}`,
+              referenceId: order.id,
+              actorId: adminId,
+            },
+          });
+        }
+
       };
 
       // Handle non-verification payment lifecycle actions first
@@ -1806,6 +1773,14 @@ export async function verifyOrderPaymentAdmin(
         if (order.payment.method !== PaymentMethod.CASH_ON_DELIVERY) {
           return { kind: "WRONG_METHOD" as const };
         }
+        if (order.status === OrderStatus.CANCELLED || order.status === OrderStatus.CANCELLATION_REQUESTED ||
+            order.payment.status !== PaymentStatus.COD_PENDING) return { kind: "CONFLICT" as const };
+        const claim = await tx.order.updateMany({
+          where: { id: order.id, stockDeducted: false, status: order.status },
+          data: { stockDeducted: true },
+        });
+        if (!claim.count) return { kind: "CONFLICT" as const };
+        await deductReserved();
         await tx.payment.update({
           where: { id: order.payment.id },
           data: {
@@ -1861,6 +1836,7 @@ export async function verifyOrderPaymentAdmin(
         if (transitioned.count > 0) {
           for (const item of order.items) {
             if (!item.productId) continue;
+            await releaseVariant(tx, item);
             await tx.$executeRaw`
               UPDATE "Inventory"
               SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
@@ -1926,43 +1902,7 @@ export async function verifyOrderPaymentAdmin(
         return { kind: "CONFLICT" as const };
       }
 
-      // Deduct inventory atomically on payment verification / order confirmation
-      for (const item of order.items) {
-        if (!item.productId) continue;
-        const updatedRows = await tx.$queryRaw<
-          { id: string; stockQuantity: number; lowStockThreshold: number }[]
-        >`
-          UPDATE "Inventory"
-          SET "stockQuantity" = "stockQuantity" - ${item.quantity},
-              "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
-              "updatedAt" = NOW()
-          WHERE "productId" = ${item.productId}
-            AND "stockQuantity" >= ${item.quantity}
-          RETURNING "id", "stockQuantity", "lowStockThreshold"
-        `;
-        const invRow = updatedRows[0];
-        if (!invRow) {
-          throw new Error(`Insufficient stock for ${item.productName} during confirmation.`);
-        }
-        const newBalance = invRow.stockQuantity;
-        await tx.product.update({
-          where: { id: item.productId },
-          data: {
-            availabilityStatus: computeAvailability(newBalance, invRow.lowStockThreshold),
-          },
-        });
-        await tx.inventoryTransaction.create({
-          data: {
-            inventoryId: invRow.id,
-            type: InventoryTransactionType.ORDER_CONFIRMATION_DEDUCTION,
-            quantity: -item.quantity,
-            balanceAfter: newBalance,
-            reason: `Confirmed order ${order.orderNumber}`,
-            referenceId: order.id,
-            actorId: adminId,
-          },
-        });
-      }
+      await deductReserved();
 
       await tx.payment.update({
         where: { id: order.payment.id },
@@ -2187,6 +2127,7 @@ export async function updateOrderStatusAdmin(
             where: {
               id: orderId,
               status: order.status,
+              stockDeducted: order.stockDeducted,
             },
             data: {
               status: OrderStatus.CANCELLED,
@@ -2197,6 +2138,9 @@ export async function updateOrderStatusAdmin(
             return { kind: "CONFLICT" as const };
           }
 
+          if (!order.stockRestored) {
+            for (const item of order.items) await releaseVariant(tx, item);
+          }
           if (!order.stockDeducted) {
             for (const item of order.items) {
               if (!item.productId) continue;

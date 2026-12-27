@@ -94,6 +94,7 @@ export interface ProductReviewRecord {
 }
 
 export interface ProductRecord {
+  isDemo?: boolean;
   id: string;
   name: string;
   slug: string;

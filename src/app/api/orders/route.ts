@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { checkoutOrderSchema } from "@/lib/validations/schemas";
 import {
-  getStoreSettings,
+  getCheckoutSettings,
   placeOrderTransaction,
 } from "@/lib/data/store-service";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
@@ -10,8 +10,8 @@ import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET() {
   try {
-    const settings = await getStoreSettings();
-    return NextResponse.json({ settings });
+    const settings = await getCheckoutSettings();
+    return NextResponse.json({ settings }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return handleApiError(error);
   }

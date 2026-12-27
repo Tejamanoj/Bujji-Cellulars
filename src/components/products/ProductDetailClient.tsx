@@ -58,7 +58,8 @@ export function ProductDetailClient({
   const { checks, reload } = useAvailability(probe);
   const inCart = items.find(i => i.productId === product.id && (i.variantId || "") === selectedVariantId)?.quantity ?? 0;
   const left = Math.max(0, (checks?.[0].limit ?? 0) - inCart);
-  const isAvailable = left > 0;
+  const sample = product.isDemo || product.slug.startsWith("demo-");
+  const isAvailable = !sample && left > 0;
 
   const discountPercent =
     product.originalPrice && product.originalPrice > activePrice
@@ -156,7 +157,7 @@ export function ProductDetailClient({
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="blue">{product.brand}</Badge>
               <Badge variant="neutral">Model: {product.model}</Badge>
-              {isAvailable ? (
+              {sample ? <Badge variant="neutral">Sample listing · Not for sale</Badge> : isAvailable ? (
                 <Badge variant="success">
                   {left <= product.lowStockThreshold
                     ? `Low Stock (${left} left)`
@@ -259,6 +260,7 @@ export function ProductDetailClient({
             </div>
           )}
 
+          {sample ? <a className="text-blue-700" href="#store-contact">Ask the store about availability</a> : <>
           {/* Quantity & Actions */}
           <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-3 pt-1">
             <div className="col-span-full flex h-12 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white">
@@ -316,6 +318,7 @@ export function ProductDetailClient({
           {stockError && <p role="alert" className="text-sm text-red-700">{stockError}</p>}
           {checks && !isAvailable && <button type="button" className="text-sm font-semibold text-blue-700"
             onClick={() => { setStockError(""); reload(); }}>Check stock again</button>}
+          </>}
           {/* Warranty & Delivery Assurance */}
           <div className="grid grid-cols-1 gap-3 border-t border-[#E5E7EB] pt-5 sm:grid-cols-2">
             <div className="flex items-start gap-2.5 rounded-xl bg-[#F4F6FA] p-3.5">

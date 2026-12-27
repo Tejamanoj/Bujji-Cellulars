@@ -106,8 +106,24 @@ async function cleanup(productIds: string[], orderIds: string[]) {
   }
 }
 
+async function createCheckoutCustomer() {
+  return prisma.user.create({
+    data: {
+      name: "Checkout Test",
+      email: "checkout-" + crypto.randomUUID() + "@example.invalid",
+      passwordHash: "disabled-test-account",
+      role: { connect: { name: "CUSTOMER" } },
+    },
+    select: { id: true },
+  });
+}
+
 async function main() {
-  const admin = await prisma.user.findFirst({ where: { role: { name: "ADMIN" } } });
+  const host = new URL(process.env.DATABASE_URL ?? "").hostname;
+  if (!["localhost", "127.0.0.1", "[::1]", "ep-lucky-smoke-bs1z3o4v-pooler.c-7.ap-southeast-1.aws.neon.tech"].includes(host)) {
+    throw new Error("Use the staging or local test database only.");
+  }
+  const admin = await prisma.user.findFirst({ where: { role: { name: { in: ["ADMIN", "SUPER_ADMIN"] } } } });
   if (!admin) throw new Error("Missing admin user.");
 
   // Test 1: Multiple admins verifying the same valid payment simultaneously
@@ -204,16 +220,21 @@ async function main() {
   {
     const p = await createTempProduct(3, 0);
     const orderIds: string[] = [];
+    let buyer: { id: string } | undefined;
     try {
+      buyer = await createCheckoutCustomer();
+      const buyerId = buyer.id;
       const results = await Promise.allSettled([
         placeOrderTransaction({
+          checkoutKey: crypto.randomUUID(),
+          expectedTotal: 2 * Number(p.sellingPrice),
           customerName: "Racer",
           customerEmail: "racer@test.local",
           customerPhone: "+919000000001",
           fulfillmentType: "STORE_PICKUP",
           upiReference: `RACEUTR${Date.now()}`,
           items: [{ productId: p.id, quantity: 2 }],
-        }),
+        }, buyerId),
         adjustInventoryAdmin({ productId: p.id, delta: -2, reason: "Race adjust" }, admin.id),
       ]);
       for (const r of results) {
@@ -230,9 +251,11 @@ async function main() {
       console.log(
         `[T5 Checkout vs Manual Adjust] stock=${inv?.stockQuantity} reserved=${inv?.reservedQuantity} invariantOk=${Boolean(valid)}`
       );
+      if (results.filter(r => r.status === "fulfilled").length !== 1) throw new Error("T5 expected exactly one successful operation");
       if (!valid) throw new Error("T5 failed: inventory invariant violated!");
     } finally {
       await cleanup([p.id], orderIds);
+      if (buyer) await prisma.user.delete({ where: { id: buyer.id } });
     }
   }
 

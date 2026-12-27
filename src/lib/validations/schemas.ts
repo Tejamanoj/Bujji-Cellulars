@@ -104,6 +104,8 @@ export function normalizeUpiReference(raw: string | null | undefined): string | 
 }
 
 export const checkoutOrderSchema = z.object({
+  checkoutKey: z.string().uuid("Refresh checkout and try again."),
+  expectedTotal: z.number().finite().nonnegative(),
   customerName: z.string().trim().min(2).max(80),
   customerEmail: z.string().trim().email().toLowerCase(),
   customerPhone: z.string().trim().min(10).max(16),
@@ -128,7 +130,7 @@ export const checkoutOrderSchema = z.object({
         variantId: z.string().optional(),
         customizationId: z.string().optional(),
         quantity: z.coerce.number().int().min(1).max(20),
-      })
+      }).refine(i => Boolean(i.productId) !== Boolean(i.customizationId), "Invalid cart item.")
     )
     .min(1, "Your cart is empty"),
 });

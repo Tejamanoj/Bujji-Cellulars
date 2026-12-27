@@ -146,7 +146,7 @@ export function ProductCard({ product }: ProductCardProps) {
           ) : (
             <Link href={`/products/${product.slug}`}
               className="grid min-h-11 place-items-center rounded-lg bg-slate-100 px-2 text-center text-sm font-semibold text-slate-800 hover:bg-slate-200">
-              {product.inStock ? "Choose options" : "View details"}
+              {product.inStock && !product.isDemo && !product.slug.startsWith("demo-") ? "Choose options" : "View details"}
             </Link>
           )}
         </div>

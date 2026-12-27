@@ -223,7 +223,9 @@ export default function AccountPage() {
           router.replace(target);
           return;
         }
-        await loadAccount();
+        const next = new URLSearchParams(window.location.search).get("next");
+        if (next) router.replace(getSafeInternalRedirect(next, "/"));
+        else await loadAccount();
         return;
       }
       const role = data.user?.role;

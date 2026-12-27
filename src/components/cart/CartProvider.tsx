@@ -34,6 +34,8 @@ interface CartContextValue {
   subtotal: number;
   couponCode: string;
   couponDiscount: number;
+  couponPending: boolean;
+  checkoutKey: string;
   mounted: boolean;
   toastActive: boolean;
   isAuthenticated: boolean;
@@ -43,11 +45,18 @@ interface CartContextValue {
   addItem: (item: Omit<CartLineItem, "key"> & { key?: string }) => Promise<string>;
   removeItem: (key: string) => void;
   updateQuantity: (key: string, quantity: number) => void;
-  applyCouponState: (code: string, discount: number) => void;
+  applyCouponState: (code: string, discount: number, subtotal?: number) => void;
   clearCart: () => void;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
+function newCartKey() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(bytes, (b, i) => ([4, 6, 8, 10].includes(i) ? "-" : "") + b.toString(16).padStart(2, "0")).join("");
+}
 const STORAGE_KEY = "bujji_cellulars_cart_v1";
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -55,7 +64,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const checking = useRef(false);
   const [items, setItems] = useState<CartLineItem[]>([]);
   const [couponCode, setCouponCode] = useState("");
-  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [checkoutKey, setCheckoutKey] = useState("");
+  const [quote, setQuote] = useState<{ code: string; subtotal: number; discount: number }>();
   const [mounted, setMounted] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -89,23 +99,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
+        setCheckoutKey(newCartKey());
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as {
             items?: CartLineItem[];
             couponCode?: string;
-            couponDiscount?: number;
+            checkoutKey?: string;
           };
           if (Array.isArray(parsed.items)) {
             const items = parsed.items.filter(item => !demoProducts.some(p => p.slug === item.slug && p.name === item.name));
             current.current = items;
             setItems(items);
-            if (items.length !== parsed.items.length) { parsed.couponCode = ""; parsed.couponDiscount = 0; }
+            if (items.length !== parsed.items.length) { parsed.couponCode = ""; parsed.checkoutKey = undefined; }
           }
           if (typeof parsed.couponCode === "string")
             setCouponCode(parsed.couponCode);
-          if (typeof parsed.couponDiscount === "number")
-            setCouponDiscount(parsed.couponDiscount);
+          if (typeof parsed.checkoutKey === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(parsed.checkoutKey))
+            setCheckoutKey(parsed.checkoutKey);
         }
       } catch {
         // Ignore invalid localStorage
@@ -120,12 +131,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ items, couponCode, couponDiscount })
+        JSON.stringify({ items, couponCode, checkoutKey })
       );
     } catch {
       // Ignore quota errors
     }
-  }, [items, couponCode, couponDiscount, mounted]);
+  }, [items, couponCode, checkoutKey, mounted]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -154,6 +165,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (check.error) { showToast(check.error); return check.error; }
         line.maxStock = check.limit;
         current.current = existing ? before.map(item => item.key === key ? line : item) : [...before, line];
+        setCheckoutKey(newCartKey());
         setItems(current.current);
         showToast(`Added "${incoming.name}" to cart`);
         return "";
@@ -167,6 +179,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const removeItem = useCallback((key: string) => {
     current.current = current.current.filter(item => item.key !== key);
+    setCheckoutKey(newCartKey());
     setItems(current.current);
   }, []);
 
@@ -185,19 +198,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
       } catch { showToast(retry); return; }
     }
     current.current = before.map(i => i.key === key ? next : i);
+    setCheckoutKey(newCartKey());
     setItems(current.current);
   }, [removeItem, showToast]);
 
-  const applyCouponState = useCallback((code: string, discount: number) => {
+  const applyCouponState = useCallback((code: string, discount: number, subtotal = 0) => {
     setCouponCode(code);
-    setCouponDiscount(discount);
+    setQuote({ code, subtotal, discount });
   }, []);
 
   const clearCart = useCallback(() => {
     current.current = [];
+    setCheckoutKey(newCartKey());
     setItems(current.current);
     setCouponCode("");
-    setCouponDiscount(0);
+    setQuote(undefined);
   }, []);
 
   const totalItems = useMemo(
@@ -210,6 +225,29 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [items]
   );
 
+  const couponPending = !!couponCode && (quote?.code !== couponCode || quote.subtotal !== subtotal);
+  const couponDiscount = couponCode && !couponPending ? quote?.discount ?? 0 : 0;
+  useEffect(() => {
+    if (!couponPending) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/coupons/validate", {
+      method: "POST", signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: couponCode, subtotal }),
+    }).then(async response => {
+      const result = await response.json();
+      if (signal.aborted) return;
+      if (!response.ok || !Number.isFinite(result.discount)) throw new Error();
+      setQuote({ code: couponCode, subtotal, discount: result.discount });
+    }).catch(() => {
+      if (signal.aborted) return;
+      setCouponCode("");
+      setQuote(undefined);
+      showToast("Coupon removed. Check the new total before ordering.");
+    });
+    return () => controller.abort();
+  }, [couponCode, couponPending, subtotal, showToast]);
+
   const toastActive = Boolean(toastMessage);
 
   const value = useMemo<CartContextValue>(
@@ -219,6 +257,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       subtotal,
       couponCode,
       couponDiscount,
+      couponPending,
+      checkoutKey,
       mounted,
       toastActive,
       isAuthenticated,
@@ -237,6 +277,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       subtotal,
       couponCode,
       couponDiscount,
+      couponPending,
+      checkoutKey,
       mounted,
       toastActive,
       isAuthenticated,

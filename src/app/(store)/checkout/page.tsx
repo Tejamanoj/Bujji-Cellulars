@@ -78,9 +78,11 @@ function buildUpiIntent(
 }
 
 export default function CheckoutPage() {
-  const { items, subtotal, couponCode, couponDiscount, mounted, clearCart } =
+  const { items, subtotal, couponCode, couponDiscount, couponPending, checkoutKey, mounted, clearCart } =
     useCart();
 
+  const placing = useRef(false);
+  const [settingsFailed, setSettingsFailed] = useState(false);
   const [settings, setSettings] = useState<StoreSettingsRecord | null>(null);
   const [profile, setProfile] = useState({ fullName: "", phone: "" });
   const [pickup, setPickup] = useState({ fullName: "", phone: "" });
@@ -235,17 +237,18 @@ export default function CheckoutPage() {
   );
 
   useEffect(() => {
-    fetch("/api/orders")
+    fetch("/api/orders", { cache: "no-store", signal: AbortSignal.timeout(15000) })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { settings?: StoreSettingsRecord } | null) => {
-        if (data?.settings) {
+        if (!data?.settings) throw new Error("Settings unavailable");
+        if (data.settings) {
           setSettings(data.settings);
           if (data.settings.upiEnabled === false && data.settings.codEnabled !== false) {
             setPaymentMethod("CASH_ON_DELIVERY");
           }
         }
       })
-      .catch(() => {});
+      .catch(() => setSettingsFailed(true));
 
     fetch("/api/account/repair-contact", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -303,9 +306,10 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving || submitting) return;
+    if (saving || submitting || placing.current || !checkoutKey || !settings || couponPending) return;
     if (!fields.validate() || codIssue) return;
     setError("");
+    placing.current = true;
     setSubmitting(true);
     try {
       const latest = await checkLines(items).catch(() => null);
@@ -319,6 +323,7 @@ export default function CheckoutPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          checkoutKey, expectedTotal: totalPayable,
           customerName,
           customerEmail,
           customerPhone: phoneDigits(customerPhone),
@@ -330,7 +335,8 @@ export default function CheckoutPage() {
               : undefined,
           couponCode: couponCode || undefined,
           items: items.map((i) => ({
-            productId: i.productId,
+            customizationId: i.customizationId,
+            productId: i.customizationId ? undefined : i.productId,
             variantId: i.variantId,
             quantity: i.quantity,
           })),
@@ -349,8 +355,9 @@ export default function CheckoutPage() {
         setPendingOrder(data.order);
       }
     } catch {
-      setError("Network error while placing order. Please try again.");
+      setError("Could not confirm your order. Check My Orders before retrying.");
     } finally {
+      placing.current = false;
       setSubmitting(false);
     }
   };
@@ -774,6 +781,15 @@ export default function CheckoutPage() {
     );
   }
 
+  if (!settings || (!upiEnabled && !codEnabled) || !checkoutKey) {
+    return <div className="mx-auto max-w-lg px-5 py-14" role="status">
+      {!settingsFailed && !settings ? "Checking delivery and payment options…" : <>
+        <p>Checkout is temporarily unavailable. Your cart has been kept.</p>
+        <button type="button" className="mt-4 font-semibold text-blue-700" onClick={() => window.location.reload()}>Try again</button>
+      </>}
+    </div>;
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-8">
@@ -1073,11 +1089,12 @@ export default function CheckoutPage() {
             {checks?.some(c => c.error) && <div className="flex flex-wrap justify-between text-sm font-semibold text-blue-700">
               <Link href="/cart">Review cart</Link><button type="button" onClick={reload}>Check stock again</button>
             </div>}
+            {couponPending && <p role="status">Checking your coupon…</p>}
             {codIssue && <p role="alert" className="text-sm text-red-700">Choose UPI or store pickup. COD is unavailable for this location.</p>}
             <Button
               type="submit"
               size="lg"
-              disabled={submitting || saving || !checks || checks.some(c => !!c.error) || codIssue}
+              disabled={couponPending || submitting || saving || !checks || checks.some(c => !!c.error) || codIssue}
               className="w-full"
             >
               {submitting

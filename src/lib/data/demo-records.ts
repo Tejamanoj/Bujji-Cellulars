@@ -1,7 +1,8 @@
 import { demoProducts } from "./demo-products";
 
 export const catalogFilter = { NOT: demoProducts };
-export function isDemoProduct(item: { slug: string; model: string; name: string }) {
+export function isDemoProduct(item: { slug: string; model: string; name: string; isDemo?: boolean }) {
+  if (item.isDemo) return true;
   if (item.slug.startsWith("demo-")) return true;
   return demoProducts.some(p => item.slug === p.slug && item.model === p.model && item.name === p.name);
 }
