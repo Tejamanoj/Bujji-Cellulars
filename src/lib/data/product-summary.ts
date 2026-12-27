@@ -2,6 +2,7 @@ import type { ProductRecord } from "@/types/domain";
 import type { ProductSummary } from "@/types/store";
 
 export function toSummary(p: ProductRecord): ProductSummary {
+  const sample = p.isDemo || p.slug.startsWith("demo-");
   return {
     id: p.id,
     isDemo: p.isDemo,
@@ -14,8 +15,8 @@ export function toSummary(p: ProductRecord): ProductSummary {
     originalPrice: p.originalPrice ?? undefined,
     image: p.images[0]?.url || "/images/hero-smartphone.jpg",
     badge: p.isTrending ? "Trending" : p.isFeatured ? "Featured" : undefined,
-    inStock: p.stockQuantity > 0 && (!p.variants.length || p.variants.some(v => v.stockQuantity > 0)),
-    quickAddLimit: p.variants.length ? undefined : p.stockQuantity,
+    inStock: !sample && p.stockQuantity > 0 && (!p.variants.length || p.variants.some(v => v.stockQuantity > 0)),
+    quickAddLimit: sample || p.variants.length ? undefined : p.stockQuantity,
     rating: p.rating,
     specs: Object.values(p.specifications).slice(0, 3),
     colors: p.variants

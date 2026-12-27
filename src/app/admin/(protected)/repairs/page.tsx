@@ -11,6 +11,7 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
+import { AdminLoadError } from "@/components/admin/AdminLoadError";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { formatINR } from "@/lib/utilities/cn";
 import { Button } from "@/components/ui/Button";
@@ -30,7 +31,7 @@ const REPAIR_STATUSES: RepairStatus[] = [
 ];
 
 export default function AdminRepairsPage() {
-  const { data, loading, refresh } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState();
   const [statusMap, setStatusMap] = useState<Record<string, RepairStatus>>({});
   const [diagMap, setDiagMap] = useState<Record<string, string>>({});
   const [estMap, setEstMap] = useState<Record<string, string>>({});
@@ -157,6 +158,9 @@ export default function AdminRepairsPage() {
     }
   };
 
+  if (!loading && loadError) {
+    return <AdminLoadError message={loadError} retry={refresh} />;
+  }
   if (loading || !data) {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }

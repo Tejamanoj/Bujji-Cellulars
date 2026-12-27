@@ -1,12 +1,16 @@
 "use client";
 
+import { AdminLoadError } from "@/components/admin/AdminLoadError";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { formatINR } from "@/lib/utilities/cn";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminCustomersPage() {
-  const { data, loading } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState();
 
+  if (!loading && loadError) {
+    return <AdminLoadError message={loadError} retry={refresh} />;
+  }
   if (loading || !data) {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }

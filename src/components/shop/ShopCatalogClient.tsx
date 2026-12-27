@@ -18,7 +18,7 @@ export function ShopCatalogClient() {
   const [brand, setBrand] = useState(searchParams.get("brand") || "all");
   const [minPrice, setMinPrice] = useState(searchParams.get("minPrice") || "");
   const [maxPrice, setMaxPrice] = useState(searchParams.get("maxPrice") || "");
-  const [inStockOnly, setInStockOnly] = useState(false);
+  const [inStockOnly, setInStockOnly] = useState(searchParams.get("inStock") === "true");
   const [sort, setSort] = useState(searchParams.get("sort") || "featured");
   const [page, setPage] = useState(1);
 
@@ -38,6 +38,11 @@ export function ShopCatalogClient() {
     const timer = window.setTimeout(() => {
       setCategory(paramCat);
       setSearch(paramSearch);
+      setBrand(searchParams.get("brand") || "all");
+      setSort(searchParams.get("sort") || "featured");
+      setMinPrice(searchParams.get("minPrice") || "");
+      setMaxPrice(searchParams.get("maxPrice") || "");
+      setInStockOnly(searchParams.get("inStock") === "true");
       setPage(1);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -93,6 +98,20 @@ export function ShopCatalogClient() {
     };
   }, [fetchCatalog, search, minPrice, maxPrice]);
 
+  function chooseCategory(next: string) {
+    const qs = new URLSearchParams();
+    if (next !== "all") qs.set("category", next);
+    if (search.trim()) qs.set("search", search.trim());
+    if (brand !== "all") qs.set("brand", brand);
+    if (sort !== "featured") qs.set("sort", sort);
+    if (minPrice) qs.set("minPrice", minPrice);
+    if (maxPrice) qs.set("maxPrice", maxPrice);
+    if (inStockOnly) qs.set("inStock", "true");
+    setCategory(next);
+    setPage(1);
+    window.history.pushState(null, "", qs.size ? "/shop?" + qs : "/shop");
+  }
+
   const resetFilters = () => {
     setSearch("");
     setCategory("all");
@@ -122,8 +141,11 @@ export function ShopCatalogClient() {
             {activeCategoryName}
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
-            {loading ? "Loading catalog..." : `${total} products available`}
+            {loading ? "Loading catalog..." : `${total} ${total === 1 ? "listing" : "listings"}`}
           </p>
+          {!loading && products.some(p => p.isDemo || p.slug.startsWith("demo-")) && (
+            <p className="mt-1 text-sm text-slate-600">Sample listings are for display only. Select In Stock Only to see products for sale.</p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -173,8 +195,7 @@ export function ShopCatalogClient() {
         <button
           type="button"
           onClick={() => {
-            setCategory("all");
-            setPage(1);
+            chooseCategory("all");
           }}
           className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
             category === "all"
@@ -189,8 +210,7 @@ export function ShopCatalogClient() {
             key={cat.id}
             type="button"
             onClick={() => {
-              setCategory(cat.slug);
-              setPage(1);
+              chooseCategory(cat.slug);
             }}
             className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
               category === cat.slug

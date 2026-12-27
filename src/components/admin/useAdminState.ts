@@ -61,9 +61,9 @@ export function useAdminState() {
 
   const refresh = useCallback(async () => {
     setError("");
-    if (!adminCache) setLoading(true);
+    if (!adminCache || Date.now() - adminCache.ts >= ADMIN_CACHE_TTL_MS) setLoading(true);
     try {
-      const res = await fetch("/api/admin/overview", { cache: "no-store" });
+      const res = await fetch("/api/admin/overview", { cache: "no-store", signal: AbortSignal.timeout(20000) });
       if (res.status === 401 || res.status === 403) {
         adminCache = null;
         router.replace("/admin/login");
@@ -94,7 +94,7 @@ export function useAdminState() {
       };
     }
 
-    fetch("/api/admin/overview", { cache: "no-store" })
+    fetch("/api/admin/overview", { cache: "no-store", signal: AbortSignal.timeout(20000) })
       .then(async (res) => {
         if (!active) return;
         if (res.status === 401 || res.status === 403) {

@@ -13,6 +13,7 @@ import {
   XCircle,
   ZoomIn,
 } from "lucide-react";
+import { AdminLoadError } from "@/components/admin/AdminLoadError";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { formatINR } from "@/lib/utilities/cn";
 import { Button } from "@/components/ui/Button";
@@ -59,7 +60,7 @@ function paymentBadgeVariant(status: PaymentStatus): "success" | "blue" | "neutr
 }
 
 export default function AdminOrdersPage() {
-  const { data, loading, refresh } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState();
   const [filter, setFilter] = useState<"ALL" | PaymentStatus>("ALL");
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -121,6 +122,8 @@ export default function AdminOrdersPage() {
         setMessage(`Payment updated (${action.replace(/_/g, " ")}).`);
         await refresh();
       }
+    } catch {
+      setError("Could not confirm this change. Check the latest records before retrying.");
     } finally {
       setBusyId(null);
     }
@@ -142,11 +145,16 @@ export default function AdminOrdersPage() {
         setMessage(`Order status updated to ${status.replace(/_/g, " ")}.`);
         await refresh();
       }
+    } catch {
+      setError("Could not confirm this change. Check the latest records before retrying.");
     } finally {
       setBusyId(null);
     }
   };
 
+  if (!loading && loadError) {
+    return <AdminLoadError message={loadError} retry={refresh} />;
+  }
   if (loading || !data) {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }

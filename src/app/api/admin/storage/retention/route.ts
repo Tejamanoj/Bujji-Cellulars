@@ -9,8 +9,8 @@ const NO_STORE = { "Cache-Control": "private, no-store, max-age=0" };
 const retentionSchema = z.object({
   paymentScreenshotRetentionDays: z.coerce.number().int().min(30).max(1825),
   repairPhotoRetentionDays: z.coerce.number().int().min(30).max(1825),
-  backupRetentionDailyDays: z.coerce.number().int().min(7).max(90),
-  backupRetentionMonthlyMonths: z.coerce.number().int().min(3).max(36),
+  backupRetentionDailyDays: z.coerce.number().int().min(7).max(90).optional(),
+  backupRetentionMonthlyMonths: z.coerce.number().int().min(3).max(36).optional(),
 });
 
 export async function PATCH(req: Request) {

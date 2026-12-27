@@ -9,11 +9,14 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
+import { AdminLoadError } from "@/components/admin/AdminLoadError";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { formatINR } from "@/lib/utilities/cn";
 import { Button } from "@/components/ui/Button";
 
 interface CartLine {
+  key: string;
+  variantId?: string;
   productId: string;
   name: string;
   unitPrice: number;
@@ -34,7 +37,7 @@ interface CompletedSale {
 }
 
 export default function QuickSalePage() {
-  const { data, loading, refresh } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState();
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "UPI" | "CARD_AT_STORE">("CASH");
@@ -48,38 +51,42 @@ export default function QuickSalePage() {
 
   const matchingProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = (data?.products || []).filter((p) => p.stockQuantity > 0);
-    if (!q) return list.slice(0, 8);
-    return list
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.brand.toLowerCase().includes(q) ||
-          p.model.toLowerCase().includes(q)
-      )
-      .slice(0, 12);
+    return (data?.products || []).flatMap(p => {
+      const available = p.stockQuantity - (p.reservedQuantity ?? 0);
+      if (!p.isActive || p.isDemo || p.slug.startsWith("demo-") || available <= 0) return [];
+      return (p.variants.length ? p.variants : [undefined]).flatMap(v => {
+        const standard = p.variants.length === 1 && v?.name === "Standard";
+        const stock = v && !standard ? Math.min(available, v.stockQuantity) : available;
+        const name = v ? p.name + " · " + v.name : p.name;
+        if (stock <= 0 || ![name, p.brand, p.model, v?.sku, v?.colorName, v?.storageOrSpec]
+          .some(value => value?.toLowerCase().includes(q))) return [];
+        return [{ key: JSON.stringify([p.id, v?.id]), productId: p.id, variantId: v?.id,
+          name, unitPrice: v?.priceOverride ?? p.sellingPrice, quantity: 1, maxStock: Math.min(100, stock) }];
+      });
+    });
   }, [data, search]);
 
-  const addLine = (productId: string, name: string, price: number, stock: number) => {
+  const addLine = (option: CartLine) => {
     setError("");
-    setLines((prev) => {
-      const existing = prev.find((l) => l.productId === productId);
-      if (existing) {
-        if (existing.quantity >= stock) return prev;
-        return prev.map((l) =>
-          l.productId === productId ? { ...l, quantity: l.quantity + 1 } : l
-        );
-      }
-      return [...prev, { productId, name, unitPrice: price, quantity: 1, maxStock: stock }];
+    setLines(prev => {
+      const existing = prev.find(l => l.key === option.key);
+      if (!existing) return [...prev, option];
+      return prev.map(l => l.key === option.key
+        ? { ...l, quantity: Math.min(option.maxStock, l.quantity + 1) } : l);
     });
   };
 
+  const overLimit = lines.some(line => {
+    const product = data?.products.find(p => p.id === line.productId);
+    const requested = lines.filter(l => l.productId === line.productId).reduce((sum, l) => sum + l.quantity, 0);
+    return !product || requested > product.stockQuantity - (product.reservedQuantity ?? 0);
+  });
   const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const discountNum = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - discountNum);
 
   const handleCompleteSale = async () => {
-    if (lines.length === 0 || saving) return;
+    if (lines.length === 0 || overLimit || saving) return;
     setSaving(true);
     setError("");
     try {
@@ -94,6 +101,7 @@ export default function QuickSalePage() {
           discount: discountNum,
           items: lines.map((l) => ({
             productId: l.productId,
+            variantId: l.variantId,
             quantity: l.quantity,
             unitPrice: l.unitPrice,
           })),
@@ -111,6 +119,8 @@ export default function QuickSalePage() {
       setCustomerPhone("");
       setSaleKey(`qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       await refresh();
+    } catch {
+      setError("Could not confirm this change. Check the latest records before retrying.");
     } finally {
       setSaving(false);
     }
@@ -126,6 +136,9 @@ export default function QuickSalePage() {
     return `https://wa.me/${target}?text=${encodeURIComponent(msg)}`;
   };
 
+  if (!loading && loadError && !receipt) {
+    return <AdminLoadError message={loadError} retry={refresh} />;
+  }
   if (loading || !data) {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }
@@ -224,20 +237,20 @@ export default function QuickSalePage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid max-h-[60vh] overflow-y-auto grid-cols-1 gap-2 sm:grid-cols-2">
             {matchingProducts.map((p) => (
               <button
-                key={p.id}
+                key={p.key}
                 type="button"
-                onClick={() => addLine(p.id, p.name, p.sellingPrice, p.stockQuantity)}
+                onClick={() => addLine(p)}
                 className="flex items-center justify-between rounded-2xl border border-[#E5E7EB] p-3 text-left transition hover:border-[#2563EB] hover:bg-[#EFF6FF]/40 cursor-pointer"
               >
                 <div className="min-w-0 pr-2">
-                  <p className="truncate text-sm font-semibold text-[#111827]">{p.name}</p>
-                  <p className="text-xs text-[#64748B]">{p.stockQuantity} in stock</p>
+                  <p className="break-words text-sm font-semibold text-[#111827]">{p.name}</p>
+                  <p className="text-xs text-[#64748B]">{p.maxStock} available per bill</p>
                 </div>
                 <span className="shrink-0 text-sm font-bold text-[#2563EB]">
-                  {formatINR(p.sellingPrice)}
+                  {formatINR(p.unitPrice)}
                 </span>
               </button>
             ))}
@@ -255,12 +268,12 @@ export default function QuickSalePage() {
           ) : (
             <div className="space-y-3">
               {lines.map((l) => (
-                <div key={l.productId} className="rounded-xl border border-[#E5E7EB] p-3 space-y-2">
+                <div key={l.key} className="rounded-xl border border-[#E5E7EB] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-[#111827] truncate">{l.name}</p>
+                    <p className="text-sm font-semibold text-[#111827] break-words">{l.name}</p>
                     <button
                       type="button"
-                      onClick={() => setLines((prev) => prev.filter((x) => x.productId !== l.productId))}
+                      onClick={() => setLines((prev) => prev.filter((x) => x.key !== l.key))}
                       className="text-red-500 hover:text-red-700 cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -277,8 +290,8 @@ export default function QuickSalePage() {
                         onChange={(e) =>
                           setLines((prev) =>
                             prev.map((x) =>
-                              x.productId === l.productId
-                                ? { ...x, quantity: Math.max(1, Math.min(l.maxStock, Number(e.target.value) || 1)) }
+                              x.key === l.key
+                                ? { ...x, quantity: Math.max(1, Math.min(l.maxStock, Math.floor(Number(e.target.value)) || 1)) }
                                 : x
                             )
                           )
@@ -295,7 +308,7 @@ export default function QuickSalePage() {
                         onChange={(e) =>
                           setLines((prev) =>
                             prev.map((x) =>
-                              x.productId === l.productId
+                              x.key === l.key
                                 ? { ...x, unitPrice: Math.max(0, Number(e.target.value) || 0) }
                                 : x
                             )
@@ -358,13 +371,14 @@ export default function QuickSalePage() {
             <span>{formatINR(total)}</span>
           </div>
 
+          {overLimit && <p role="alert" className="text-sm text-red-700">The combined quantity exceeds available stock. Reduce the quantity before billing.</p>}
           {error && <p className="text-xs font-medium text-red-600">{error}</p>}
 
           <Button
             type="button"
             size="lg"
             className="w-full"
-            disabled={saving || lines.length === 0}
+            disabled={saving || overLimit || lines.length === 0}
             onClick={() => void handleCompleteSale()}
           >
             {saving ? "Saving Sale..." : "Complete Sale & Get Receipt"}

@@ -52,12 +52,22 @@ export function AdminBackupAndStorageSettings() {
   const [oldRepairs, setOldRepairs] = useState(0);
   const [retentionMsg, setRetentionMsg] = useState("");
 
+  const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [retentionError, setRetentionError] = useState("");
+
   const loadAll = async () => {
-    const [bRes, sRes] = await Promise.all([
-      fetch("/api/admin/backups", { cache: "no-store" }),
-      fetch("/api/admin/storage", { cache: "no-store" }),
-    ]);
-    if (bRes.ok) {
+    setLoading(true);
+    setLoadError("");
+    setRetentionMsg("");
+    setRetentionError("");
+    try {
+      const [bRes, sRes] = await Promise.all([
+        fetch("/api/admin/backups", { cache: "no-store", signal: AbortSignal.timeout(20000) }),
+        fetch("/api/admin/storage", { cache: "no-store", signal: AbortSignal.timeout(20000) }),
+      ]);
+      if (!bRes.ok || !sRes.ok) throw new Error();
       const b = (await bRes.json()) as {
         history: BackupRunRow[];
         lastSuccess: BackupRunRow | null;
@@ -66,8 +76,6 @@ export function AdminBackupAndStorageSettings() {
       setBackups(b.history || []);
       setLastSuccess(b.lastSuccess);
       setNextScheduled(b.nextScheduledAt || "");
-    }
-    if (sRes.ok) {
       const s = (await sRes.json()) as {
         usage: { neon: StorageUsageRow; cloudinary: StorageUsageRow };
         retention: {
@@ -83,6 +91,10 @@ export function AdminBackupAndStorageSettings() {
       setRepairDays(s.retention.repairPhotoRetentionDays);
       setOldPayments(s.retention.eligiblePaymentScreenshots);
       setOldRepairs(s.retention.eligibleRepairPhotos);
+    } catch {
+      setLoadError("Could not load current backup and storage data. Refresh to retry.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -101,6 +113,7 @@ export function AdminBackupAndStorageSettings() {
     try {
       const res = await fetch("/api/admin/backups", {
         method: "POST",
+        signal: AbortSignal.timeout(30000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mfaCode }),
       });
@@ -111,6 +124,8 @@ export function AdminBackupAndStorageSettings() {
         setBackupMsg(data.message || "Backup queued.");
         setMfaCode("");
       }
+    } catch {
+      setBackupErr("Backup status unknown. Refresh the history before retrying.");
     } finally {
       setBackupBusy(false);
     }
@@ -118,18 +133,32 @@ export function AdminBackupAndStorageSettings() {
 
   const handleSaveRetention = async () => {
     setRetentionMsg("");
-    const res = await fetch("/api/admin/storage/retention", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        paymentScreenshotRetentionDays: paymentDays,
-        repairPhotoRetentionDays: repairDays,
-        backupRetentionDailyDays: 30,
-        backupRetentionMonthlyMonths: 12,
-      }),
-    });
-    if (res.ok) {
-      setRetentionMsg("Retention policy saved (no assets are ever auto-deleted).");
+    setRetentionError("");
+    if (![paymentDays, repairDays].every(n => Number.isInteger(n) && n >= 30 && n <= 1825)) {
+      setRetentionError("Enter whole numbers from 30 to 1825 days.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/storage/retention", {
+        method: "PATCH",
+        signal: AbortSignal.timeout(30000),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentScreenshotRetentionDays: paymentDays,
+          repairPhotoRetentionDays: repairDays,
+        }),
+      });
+      if (!res.ok) {
+        setRetentionError("Could not save the policy. Check your session and try again.");
+        return;
+      }
+      await loadAll();
+      setRetentionMsg("Retention policy saved.");
+    } catch {
+      setRetentionError("Save status unknown. Refresh to check your policy.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -165,6 +194,8 @@ export function AdminBackupAndStorageSettings() {
 
   return (
     <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-6">
+      {loading && <p role="status">Loading current settings…</p>}
+      {loadError && <p role="alert" className="text-red-700">{loadError}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Database className="h-5 w-5 text-[#2563EB]" />
@@ -172,7 +203,7 @@ export function AdminBackupAndStorageSettings() {
             Backup &amp; Data Management
           </h2>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => void loadAll()}>
+        <Button type="button" variant="outline" size="sm" disabled={loading || saving} onClick={() => void loadAll()}>
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh
         </Button>
@@ -246,6 +277,7 @@ export function AdminBackupAndStorageSettings() {
             <span className="font-semibold text-[#111827]">Payment screenshots (days)</span>
             <input
               type="number"
+              disabled={loading || saving || !!loadError}
               min={30}
               max={1825}
               value={paymentDays}
@@ -258,6 +290,7 @@ export function AdminBackupAndStorageSettings() {
             <span className="font-semibold text-[#111827]">Repair photos (days)</span>
             <input
               type="number"
+              disabled={loading || saving || !!loadError}
               min={30}
               max={1825}
               value={repairDays}
@@ -268,9 +301,10 @@ export function AdminBackupAndStorageSettings() {
           </label>
         </div>
         <div className="flex items-center gap-3">
-          <Button type="button" size="sm" variant="outline" onClick={() => void handleSaveRetention()}>
+          <Button type="button" size="sm" variant="outline" disabled={loading || saving || !!loadError} onClick={() => void handleSaveRetention()}>
             Save Retention Policy
           </Button>
+          {retentionError && <span role="alert" className="text-xs text-red-700">{retentionError}</span>}
           {retentionMsg && <span className="text-xs text-emerald-700">{retentionMsg}</span>}
         </div>
       </div>

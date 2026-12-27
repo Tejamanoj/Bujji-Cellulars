@@ -1,3 +1,4 @@
+import { holdVariant } from "@/lib/data/checkout-guards";
 import { catalogFilter } from "@/lib/data/demo-records";
 import crypto from "crypto";
 import { NextResponse } from "next/server";
@@ -22,6 +23,7 @@ const quickSaleSchema = z.object({
     .array(
       z.object({
         productId: z.string().min(1),
+        variantId: z.string().min(1).optional(),
         quantity: z.coerce.number().int().min(1).max(100),
         unitPrice: z.coerce.number().min(0).max(5_000_000),
       })
@@ -142,7 +144,8 @@ export async function POST(req: Request) {
       for (const item of parsed.items) {
         const product = await tx.product.findFirst({
           where: { id: item.productId, isActive: true, isDemo: false, ...catalogFilter, slug: { not: { startsWith: "demo-" } } },
-          select: { id: true, name: true, purchasePrice: true },
+          select: { id: true, name: true, purchasePrice: true,
+            variants: { select: { id: true, name: true, isActive: true } } },
         });
         if (!product) {
           throw new HttpError("Selected product was not found.", 404);
@@ -168,6 +171,10 @@ export async function POST(req: Request) {
           );
         }
 
+        const active = product.variants.filter(v => v.isActive);
+        const option = item.variantId ?? (active.length === 1 && active[0].name === "Standard" ? active[0].id : undefined);
+        await holdVariant(tx, product.id, product.variants, option, item.quantity);
+        const selected = active.find(v => v.id === option);
         const availabilityStatus =
           inv.stockQuantity <= 0
             ? "OUT_OF_STOCK"
@@ -194,7 +201,7 @@ export async function POST(req: Request) {
 
         preparedItems.push({
           productId: product.id,
-          productName: product.name,
+          productName: selected ? product.name + " · " + selected.name : product.name,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           purchasePriceSnapshot: product.purchasePrice

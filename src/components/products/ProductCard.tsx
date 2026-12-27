@@ -18,6 +18,7 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product }: ProductCardProps) {
+  const sample = product.isDemo || product.slug.startsWith("demo-");
   const [notice, setNotice] = useState("");
   const router = useRouter();
   const { addItem, items, isAuthenticated, showNotice } = useCart();
@@ -58,16 +59,16 @@ export function ProductCard({ product }: ProductCardProps) {
         className="relative aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] p-5"
       >
         <div className="absolute left-1.5 top-1.5 z-10 flex flex-wrap items-center gap-1.5">
-          {(product.isDemo || product.slug.startsWith("demo-")) && (
-            <Badge variant="neutral">Sample Listing</Badge>
+          {sample && (
+            <Badge variant="neutral">Sample · Not for sale</Badge>
           )}
-          {!product.inStock && (
+          {!sample && !product.inStock && (
             <Badge variant="neutral">Out of Stock</Badge>
           )}
-          {product.inStock && product.badge && (
+          {!sample && product.inStock && product.badge && (
             <Badge variant="blue">{product.badge}</Badge>
           )}
-          {product.inStock && discountPercent && (
+          {!sample && product.inStock && discountPercent && (
             <Badge variant="success">{discountPercent}% off</Badge>
           )}
         </div>
@@ -136,7 +137,7 @@ export function ProductCard({ product }: ProductCardProps) {
             )}
           </div>
 
-          {!product.isDemo && !product.slug.startsWith("demo-") && product.quickAddLimit && product.inStock ? (
+          {!sample && product.quickAddLimit && product.inStock ? (
             <button type="button" onClick={handleQuickAdd} disabled={atLimit}
               aria-label={atLimit ? "Stock limit reached" : `Add ${product.name} to cart`}
               className="flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-50 px-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:text-slate-500">
@@ -146,7 +147,7 @@ export function ProductCard({ product }: ProductCardProps) {
           ) : (
             <Link href={`/products/${product.slug}`}
               className="grid min-h-11 place-items-center rounded-lg bg-slate-100 px-2 text-center text-sm font-semibold text-slate-800 hover:bg-slate-200">
-              {product.inStock && !product.isDemo && !product.slug.startsWith("demo-") ? "Choose options" : "View details"}
+              {product.inStock && !sample ? "Choose options" : "View details"}
             </Link>
           )}
         </div>

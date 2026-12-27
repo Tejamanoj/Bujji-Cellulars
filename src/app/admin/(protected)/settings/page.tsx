@@ -132,6 +132,8 @@ export default function AdminSettingsPage() {
         setMfaQr(data.qrDataUrl || "");
         setMfaSecret(data.secret || "");
       }
+    } catch {
+      setMfaErr("Could not confirm the change. Check your connection and refresh.");
     } finally {
       setMfaBusy(false);
     }
@@ -163,6 +165,8 @@ export default function AdminSettingsPage() {
         setMfaSecret("");
         setMfaVerifyCode("");
       }
+    } catch {
+      setMfaErr("Could not confirm the change. Check your connection and refresh.");
     } finally {
       setMfaBusy(false);
     }
@@ -181,6 +185,7 @@ export default function AdminSettingsPage() {
           setSaved(data.settings);
         }
       })
+      .catch(() => setSaved(null))
       .finally(() => setLoading(false));
   }, [router]);
 
@@ -206,6 +211,8 @@ export default function AdminSettingsPage() {
         setSaved(settings);
         setSettingsMsg("Settings saved.");
       }
+    } catch {
+      setSettingsErr("Could not confirm the change. Check your connection and refresh.");
     } finally {
       setSavingSettings(false);
     }
@@ -236,6 +243,8 @@ export default function AdminSettingsPage() {
         setConfirmPassword("");
         setTimeout(() => router.replace("/admin/login"), 1200);
       }
+    } catch {
+      setPwErr("Could not confirm the change. Check your connection and refresh.");
     } finally {
       setRotatingPw(false);
     }
@@ -261,6 +270,8 @@ export default function AdminSettingsPage() {
           `Released ${data.releasedOrders ?? 0} expired pending order reservation(s).`,
         );
       }
+    } catch {
+      setCleanupMsg("Could not confirm the change. Check your connection and refresh.");
     } finally {
       setCleaning(false);
     }

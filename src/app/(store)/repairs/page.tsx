@@ -2,7 +2,8 @@
 
 import { contactErrors, phoneDigits, useFieldChecks } from "@/components/fieldChecks";
 
-import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Calendar,
@@ -88,61 +89,49 @@ function RepairsContent() {
   const [createdBooking, setCreatedBooking] = useState<RepairBookingRecord | null>(null);
 
   const [trackQuery, setTrackQuery] = useState(initialRef || "");
-  const [tracked, setTracked] = useState<RepairBookingRecord | null>(null);
+  type Tracking = Pick<RepairBookingRecord, "referenceNumber" | "mobileBrand" | "deviceModel" |
+    "repairCategory" | "status" | "diagnosisNotes" | "estimatedCost" | "finalCost">;
+  const [tracked, setTracked] = useState<Tracking | null>(null);
   const [trackError, setTrackError] = useState("");
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [trackingLoading, setTrackingLoading] = useState(false);
+  const lookup = useRef<AbortController | null>(null);
 
-  const handleLookup = async (q: string) => {
-    if (!q.trim()) return;
+  const handleLookup = useCallback(async (q: string) => {
+    lookup.current?.abort();
+    const controller = new AbortController();
+    lookup.current = controller;
+    setTracked(null);
     setTrackingLoading(true);
     setTrackError("");
+    setNeedsLogin(false);
     try {
-      const res = await fetch(`/api/repairs?query=${encodeURIComponent(q.trim())}`);
-      const data = (await res.json()) as {
-        booking?: RepairBookingRecord;
-        error?: string;
-      };
-      if (!res.ok) {
-        setTracked(null);
+      const res = await fetch(`/api/repairs?query=${encodeURIComponent(q.trim())}`,
+        { cache: "no-store", signal: controller.signal });
+      const data = (await res.json()) as { booking?: Tracking; error?: string };
+      if (controller.signal.aborted) return;
+      if (!res.ok || !data.booking) {
+        setNeedsLogin(res.status === 401);
         setTrackError(data.error || "Repair record not found.");
-      } else if (data.booking) {
+      } else {
         setTracked(data.booking);
       }
     } catch {
-      setTrackError("Unable to search repair records.");
+      if (!controller.signal.aborted) setTrackError("Unable to search repair records.");
     } finally {
-      setTrackingLoading(false);
+      if (!controller.signal.aborted) setTrackingLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (!initialRef) return;
-    let active = true;
-    fetch(`/api/repairs?query=${encodeURIComponent(initialRef.trim())}`)
-      .then(async (res) => ({
-        ok: res.ok,
-        data: (await res.json()) as {
-          booking?: RepairBookingRecord;
-          error?: string;
-        },
-      }))
-      .then(({ ok, data }) => {
-        if (!active) return;
-        if (!ok) {
-          setTracked(null);
-          setTrackError(data.error || "Repair record not found.");
-        } else if (data.booking) {
-          setTracked(data.booking);
-          setTrackError("");
-        }
-      })
-      .catch(() => {
-        if (active) setTrackError("Unable to search repair records.");
-      });
+    const timer = window.setTimeout(() => {
+      if (initialRef) void handleLookup(initialRef);
+    }, 0);
     return () => {
-      active = false;
+      window.clearTimeout(timer);
+      lookup.current?.abort();
     };
-  }, [initialRef]);
+  }, [initialRef, handleLookup]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -205,6 +194,10 @@ function RepairsContent() {
       if (!res.ok || !data.booking) {
         setBookingError(data.error || "Could not submit repair booking.");
       } else {
+        lookup.current?.abort();
+        setTrackingLoading(false);
+        setNeedsLogin(false);
+        setTrackError("");
         setCreatedBooking(data.booking);
         setTracked(data.booking);
         setTrackQuery(data.booking.referenceNumber);
@@ -477,7 +470,7 @@ function RepairsContent() {
                 Track Repair Status
               </h2>
               <p className="mt-1 text-xs text-[#64748B]">
-                Enter your reference number or phone number.
+                Sign in with the account used for booking. Enter the repair reference or full mobile number. For walk-in repairs, contact the store.
               </p>
             </div>
 
@@ -492,17 +485,19 @@ function RepairsContent() {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
                 <input
                   type="text"
+                  required maxLength={80} disabled={trackingLoading}
                   value={trackQuery}
-                  onChange={(e) => setTrackQuery(e.target.value)}
+                  onChange={(e) => { setTrackQuery(e.target.value); setTracked(null); setTrackError(""); }}
                   placeholder="Reference number or phone"
                   className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-white pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
-              <Button type="submit" size="sm" disabled={trackingLoading} className="h-10">
+              <Button type="submit" size="sm" disabled={trackingLoading || !trackQuery.trim()} className="h-10">
                 {trackingLoading ? "..." : "Track"}
               </Button>
             </form>
 
+            {needsLogin && <Link className="font-semibold text-blue-700" href="/account?next=%2Frepairs%23track">Sign in to track repairs</Link>}
             {trackError && (
               <p className="text-xs font-medium text-red-600">{trackError}</p>
             )}
@@ -538,7 +533,7 @@ function RepairsContent() {
                 {(tracked.estimatedCost !== null || tracked.finalCost !== null) && (
                   <div className="flex items-center justify-between rounded-xl bg-[#EFF6FF] px-3.5 py-2.5 text-sm">
                     <span className="font-medium text-[#111827]">
-                      {tracked.finalCost ? "Final Repair Cost" : "Estimated Cost"}
+                      {tracked.finalCost != null ? "Final Repair Cost" : "Estimated Cost"}
                     </span>
                     <span className="font-bold text-[#2563EB]">
                       {formatINR((tracked.finalCost ?? tracked.estimatedCost) || 0)}

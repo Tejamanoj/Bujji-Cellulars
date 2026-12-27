@@ -17,6 +17,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { AdminLoadError } from "@/components/admin/AdminLoadError";
 import { useAdminState } from "@/components/admin/useAdminState";
 import {
   CATEGORY_DYNAMIC_FIELDS,
@@ -27,7 +28,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminProductsPage() {
-  const { data, loading, refresh } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState();
 
   // Simplified Smart Add State
   const [categorySlug, setCategorySlug] = useState("smartphones");
@@ -274,6 +275,8 @@ export default function AdminProductsPage() {
         setFinderQuery("");
         await refresh();
       }
+    } catch {
+      setError("Could not confirm the update. Refresh before retrying.");
     } finally {
       setSaving(false);
     }
@@ -356,6 +359,9 @@ export default function AdminProductsPage() {
     });
   }, [data, listCategory, listSearch]);
 
+  if (!loading && loadError) {
+    return <AdminLoadError message={loadError} retry={refresh} />;
+  }
   if (loading || !data) {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }

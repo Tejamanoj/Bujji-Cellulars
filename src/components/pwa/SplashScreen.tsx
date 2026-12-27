@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
 
 declare global {
@@ -15,7 +15,7 @@ export function SplashScreen() {
   const overlay = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = overlay.current;
     if (!node) return;
     let finished = false;
@@ -29,10 +29,17 @@ export function SplashScreen() {
     const onEnd = (event: AnimationEvent) => {
       if (event.target === node) finish();
     };
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    const internal = nav?.type === "navigate" && document.referrer.startsWith(location.origin + "/");
+    if (window.__bcSplashDone || internal) {
+      node.style.display = "none";
+      queueMicrotask(finish);
+      return () => { finished = true; };
+    }
     node.addEventListener("animationend", onEnd);
     // CSS may already have finished before React attached its listeners.
     const timer = window.setTimeout(finish,
-      window.__bcSplashDone || getComputedStyle(node).visibility === "hidden" ? 0 : 1050);
+      getComputedStyle(node).visibility === "hidden" ? 0 : 1050);
     return () => {
       node.removeEventListener("animationend", onEnd);
       window.clearTimeout(timer);

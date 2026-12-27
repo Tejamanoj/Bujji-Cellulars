@@ -21,8 +21,8 @@ const MobileMenu = dynamic(
 const NAV_LINKS = [
   { label: "Smartphones", href: "/shop?category=smartphones" },
   { label: "Accessories", href: "/shop?category=mobile-accessories" },
-  { label: "Appliances", href: "/shop?category=televisions" },
-  { label: "Power & Inverters", href: "/shop?category=inverters" },
+  { label: "Televisions", href: "/shop?category=televisions" },
+  { label: "Inverters", href: "/shop?category=inverters" },
   { label: "Repairs", href: "/repairs" },
 ];
 

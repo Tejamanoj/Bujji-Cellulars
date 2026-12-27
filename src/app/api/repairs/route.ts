@@ -7,6 +7,10 @@ import { handleApiError } from "@/lib/api-helpers";
 
 export async function GET(req: Request) {
   try {
+    const session = await getSessionUser();
+    if (!session?.userId || session.role !== "CUSTOMER") {
+      return NextResponse.json({ error: "Sign in to track your repair." }, { status: 401 });
+    }
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("query") || "";
     if (!query.trim()) {
@@ -16,15 +20,15 @@ export async function GET(req: Request) {
       );
     }
 
-    const booking = await lookupRepairTracking(query);
+    const booking = await lookupRepairTracking(query, session.userId, session.sessionVersion ?? 1);
     if (!booking) {
       return NextResponse.json(
-        { error: "No repair booking matched that reference or mobile number." },
+        { error: "No matching repair on this account. For walk-in repairs, contact the store." },
         { status: 404 }
       );
     }
 
-    return NextResponse.json({ booking });
+    return NextResponse.json({ booking }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return handleApiError(error);
   }

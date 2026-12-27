@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { AdminLoadError } from "@/components/admin/AdminLoadError";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminInventoryPage() {
-  const { data, loading, refresh } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState();
   const [deltas, setDeltas] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -21,22 +22,29 @@ export default function AdminInventoryPage() {
       setError("Enter a positive or negative stock adjustment.");
       return;
     }
-    const res = await fetch("/api/admin/inventory", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productId, delta, reason }),
-    });
-    const body = (await res.json()) as { error?: string; stockQuantity?: number };
-    if (!res.ok) {
-      setError(body.error || "Adjustment failed.");
-    } else {
-      setMessage(`Stock updated to ${body.stockQuantity} units.`);
-      setDeltas((p) => ({ ...p, [productId]: "" }));
-      setReasons((p) => ({ ...p, [productId]: "" }));
-      await refresh();
+    try {
+      const res = await fetch("/api/admin/inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId, delta, reason }),
+      });
+      const body = (await res.json()) as { error?: string; stockQuantity?: number };
+      if (!res.ok) {
+        setError(body.error || "Adjustment failed.");
+      } else {
+        setMessage(`Stock updated to ${body.stockQuantity} units.`);
+        setDeltas((p) => ({ ...p, [productId]: "" }));
+        setReasons((p) => ({ ...p, [productId]: "" }));
+        await refresh();
+      }
+    } catch {
+      setError("Could not confirm the adjustment. Refresh stock before retrying.");
     }
   };
 
+  if (!loading && loadError) {
+    return <AdminLoadError message={loadError} retry={refresh} />;
+  }
   if (loading || !data) {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }

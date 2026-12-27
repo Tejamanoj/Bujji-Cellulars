@@ -554,7 +554,7 @@ export async function listProducts(filters?: {
           },
         },
         inventory: {
-          select: { stockQuantity: true, lowStockThreshold: true },
+          select: { stockQuantity: true, reservedQuantity: true, lowStockThreshold: true },
         },
         reviews: {
           orderBy: { createdAt: "desc" },
@@ -571,7 +571,7 @@ export async function listProducts(filters?: {
       },
       orderBy: { createdAt: "desc" },
     });
-    list = rows.map(mapPrismaProduct);
+    list = rows.map(row => ({ ...mapPrismaProduct(row), reservedQuantity: row.inventory?.reservedQuantity ?? 0 }));
   } else {
     const db = await readLocalStore();
     list = db.products.filter(p => !isDemoProduct(p));
@@ -608,7 +608,7 @@ export async function listProducts(filters?: {
   }
 
   if (filters?.inStockOnly) {
-    list = list.filter(p => p.stockQuantity > 0 && (!p.variants.length || p.variants.some(v => v.stockQuantity > 0)));
+    list = list.filter(p => !isDemoProduct(p) && p.stockQuantity > 0 && (!p.variants.length || p.variants.some(v => v.stockQuantity > 0)));
   }
 
   switch (filters?.sort) {
@@ -2583,59 +2583,29 @@ export async function bookRepair(
   });
 }
 
-export async function lookupRepairTracking(query: string): Promise<RepairBookingRecord | null> {
-  const q = query.trim().toUpperCase();
-  if (!q) return null;
-
-  if (await isDatabaseAvailable()) {
-    const row = await prisma.repairBooking.findFirst({
-      where: {
-        OR: [
-          { referenceNumber: { equals: q, mode: "insensitive" } },
-          { customerPhone: { contains: query.trim() } },
-        ],
-      },
-      include: { statusHistory: { orderBy: { createdAt: "asc" } } },
-      orderBy: { createdAt: "desc" },
-    });
-    if (!row) return null;
-    return {
-      id: row.id,
-      referenceNumber: row.referenceNumber,
-      userId: row.userId,
-      customerName: row.customerName,
-      customerPhone: row.customerPhone,
-      customerEmail: row.customerEmail,
-      mobileBrand: row.mobileBrand,
-      deviceModel: row.deviceModel,
-      repairCategory: row.repairCategory,
-      issueDescription: row.issueDescription,
-      imageUrls: (row.imageUrls as string[]) || [],
-      preferredDate: row.preferredDate.toISOString().split("T")[0],
-      status: row.status,
-      diagnosisNotes: row.diagnosisNotes,
-      estimatedCost: row.estimatedCost ? Number(row.estimatedCost.toString()) : null,
-      finalCost: row.finalCost ? Number(row.finalCost.toString()) : null,
-      customerApproved: row.customerApproved,
-      statusHistory: row.statusHistory.map((h) => ({
-        id: h.id,
-        status: h.status,
-        note: h.note,
-        createdAt: h.createdAt.toISOString(),
-      })),
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
-  }
-
-  const db = await readLocalStore();
-  return (
-    db.repairs.find(
-      (r) =>
-        r.referenceNumber.toUpperCase() === q ||
-        r.customerPhone.replace(/\s+/g, "").includes(query.trim().replace(/\s+/g, ""))
-    ) ?? null
-  );
+export async function lookupRepairTracking(query: string, userId: string, sessionVersion: number) {
+  if (!userId) throw new HttpError("Sign in to track your repair.", 401);
+  const q = query.trim();
+  if (!q || q.length > 80) return null;
+  if (!await isDatabaseAvailable()) throw new HttpError("Repair tracking is temporarily unavailable.", 503);
+  const phone = registrationPhone(q);
+  const match = phone
+    ? { customerPhone: { in: [phone, "+91" + phone, "91" + phone, "0" + phone, q] } }
+    : { referenceNumber: { equals: q, mode: "insensitive" as const } };
+  const row = await prisma.repairBooking.findFirst({
+    where: { userId, user: { isActive: true, sessionVersion, role: { name: "CUSTOMER" } }, ...match },
+    orderBy: { createdAt: "desc" },
+    select: {
+      referenceNumber: true, mobileBrand: true, deviceModel: true, repairCategory: true,
+      status: true, diagnosisNotes: true, estimatedCost: true, finalCost: true,
+    },
+  });
+  if (!row) return null;
+  return {
+    ...row,
+    estimatedCost: row.estimatedCost == null ? null : Number(row.estimatedCost),
+    finalCost: row.finalCost == null ? null : Number(row.finalCost),
+  };
 }
 
 export async function updateRepairAdmin(
