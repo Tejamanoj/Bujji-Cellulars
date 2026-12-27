@@ -247,24 +247,24 @@ export default function CheckoutPage() {
       })
       .catch(() => {});
 
-    fetch("/api/auth/me")
+    fetch("/api/account/repair-contact", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
           data: {
-            user?: {
+            contact?: {
               name?: string;
               email?: string;
               phone?: string | null;
             } | null;
           } | null
         ) => {
-          if (data?.user) {
-            const contact = { fullName: data.user.name || "", phone: data.user.phone || "" };
+          if (data?.contact) {
+            const contact = { fullName: data.contact.name || "", phone: data.contact.phone || "" };
             setProfile(contact);
             setPickup(old => ({ fullName: old.fullName || contact.fullName, phone: old.phone || contact.phone }));
             if (!touched.current) setDraft(old => ({ ...old, ...contact }));
-            setCustomerEmail(v => v || data.user?.email || "");
+            setCustomerEmail(v => v || data.contact?.email || "");
           }
         }
       )

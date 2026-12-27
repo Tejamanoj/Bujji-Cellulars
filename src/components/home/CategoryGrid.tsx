@@ -69,7 +69,6 @@ export function CategoryGrid({
             return (
               <div key={category.slug}>
                 <Link
-                  prefetch={false}
                   href={`/shop?category=${encodeURIComponent(category.slug)}`}
                   className="group flex h-full flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#2563EB]/40 hover:shadow-md hover:shadow-[#111827]/5"
                 >

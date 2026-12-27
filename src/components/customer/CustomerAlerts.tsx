@@ -95,10 +95,12 @@ export default function CustomerAlerts() {
     }
     if ((first && !data.enabled) || fromPush) {
       const showWelcome = first && !data.enabled;
-      queueMicrotask(() => {
+      const open = () => {
         setWelcome(showWelcome);
         dialog.current?.showModal();
-      });
+      };
+      if (window.__bcSplashDone) queueMicrotask(open);
+      else window.addEventListener("bujji:splash-done", open, { once: true });
     }
   }, [data, path]);
 

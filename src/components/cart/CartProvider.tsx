@@ -64,7 +64,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/auth/me", { cache: "no-store" })
+    fetch("/api/auth/me?view=session", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { user?: { id?: string } | null } | null) => {
         if (!active) return;

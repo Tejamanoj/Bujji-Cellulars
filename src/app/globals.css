@@ -120,27 +120,27 @@ body {
 }
 
 .bc-splash-overlay {
-  animation: bcSplashOverlay 2200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: bcSplashOverlay 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .bc-splash-logo {
-  animation: bcSplashLogo 1800ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: bcSplashLogo 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
 
 .bc-splash-glow {
-  animation: bcSplashGlow 1900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: bcSplashGlow 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
 
 .bc-splash-text {
-  animation: bcSplashText 1700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: bcSplashText 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bc-splash-overlay {
-    animation: bcSplashOverlay 350ms ease-out forwards;
+    animation: bcSplashOverlay 220ms ease-out forwards;
   }
   .bc-splash-logo,
   .bc-splash-glow,

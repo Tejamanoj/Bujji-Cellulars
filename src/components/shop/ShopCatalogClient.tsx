@@ -6,6 +6,7 @@ import { Search, SlidersHorizontal, X } from "lucide-react";
 import type { CategoryRecord } from "@/types/domain";
 import type { ProductSummary } from "@/types/store";
 import { ProductCard } from "@/components/products/ProductCard";
+import { readCatalog } from "./ShopIntent";
 import { Button } from "@/components/ui/Button";
 
 export function ShopCatalogClient() {
@@ -57,7 +58,7 @@ export function ShopCatalogClient() {
       qs.set("page", String(page));
       qs.set("limit", "12");
 
-      const res = await fetch(`/api/products?${qs.toString()}`, { signal });
+      const res = await readCatalog(`/api/products?${qs.toString()}`, signal);
       if (!res.ok) throw new Error("Catalogue unavailable");
       if (res.ok) {
         const data = (await res.json()) as {

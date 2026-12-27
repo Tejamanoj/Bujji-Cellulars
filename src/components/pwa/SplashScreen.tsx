@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 
 declare global {
@@ -10,55 +9,44 @@ declare global {
   }
 }
 
-// Resets only on full page load / fresh tab / PWA launch.
-// Marked true ONLY after the splash finishes so React StrictMode double-mount
-// in local dev never suppresses the animation.
-let hasFinishedSplashThisLoad = false;
-
+// The store layout persists across client navigations. Render the cover in
+// the initial HTML, so even slow hydration cannot expose the page first.
 export function SplashScreen() {
-  const pathname = usePathname();
-  const isAdminRoute = pathname.startsWith("/admin");
-
-  const [visible, setVisible] = useState(false);
+  const overlay = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(true);
 
   useEffect(() => {
-    if (isAdminRoute || hasFinishedSplashThisLoad) {
-      window.__bcSplashDone = true;
-      window.dispatchEvent(new CustomEvent("bujji:splash-done"));
-      return;
-    }
-
-    window.__bcSplashDone = false;
-
-    const prefersReduced =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const totalMs = prefersReduced ? 450 : 2250;
-
-    const startTimer = window.setTimeout(() => {
-      setVisible(true);
-    }, 0);
-
-    // Failsafe timer guarantees splash always clears even if CSS/events fail
-    const doneTimer = window.setTimeout(() => {
-      hasFinishedSplashThisLoad = true;
+    const node = overlay.current;
+    if (!node) return;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
       setVisible(false);
       window.__bcSplashDone = true;
       window.dispatchEvent(new CustomEvent("bujji:splash-done"));
-    }, totalMs);
-
-    return () => {
-      window.clearTimeout(startTimer);
-      window.clearTimeout(doneTimer);
     };
-  }, [isAdminRoute]);
+    const onEnd = (event: AnimationEvent) => {
+      if (event.target === node) finish();
+    };
+    node.addEventListener("animationend", onEnd);
+    // CSS may already have finished before React attached its listeners.
+    const timer = window.setTimeout(finish,
+      window.__bcSplashDone || getComputedStyle(node).visibility === "hidden" ? 0 : 1050);
+    return () => {
+      node.removeEventListener("animationend", onEnd);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
-  if (!visible || isAdminRoute) return null;
+  if (!visible) return null;
 
   return (
     <div
+      ref={overlay}
       role="status"
       aria-label="Loading Bujji Cellulars"
-      className="bc-splash-overlay fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white pointer-events-none select-none"
+      className="bc-splash-overlay fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white select-none"
     >
       <div className="relative flex flex-col items-center justify-center">
         {/* Subtle electric-blue ambient glow */}
@@ -73,7 +61,7 @@ export function SplashScreen() {
             src="/images/bujji-logo.jpg"
             alt="Bujji Cellulars"
             fill
-            priority
+            preload
             sizes="(max-width: 640px) 140px, 200px"
             className="object-contain p-2"
           />
