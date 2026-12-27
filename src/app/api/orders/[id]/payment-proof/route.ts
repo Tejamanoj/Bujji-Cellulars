@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { paymentProofSchema } from "@/lib/validations/schemas";
@@ -20,6 +21,12 @@ export async function POST(
     }
 
     const user = await getSessionUser();
+    if (!user?.userId || user.role !== "CUSTOMER" || !await prisma.user.findFirst({
+      where: { id: user.userId, isActive: true, sessionVersion: user.sessionVersion ?? 1, role: { name: "CUSTOMER" } },
+      select: { id: true },
+    })) {
+      return NextResponse.json({ error: "Please sign in again to submit payment proof." }, { status: 401 });
+    }
     const { id } = await context.params;
     const body = await req.json();
     const parsed = paymentProofSchema.parse(body);
@@ -30,7 +37,7 @@ export async function POST(
         screenshotUrl: parsed.screenshotUrl,
         upiReference: parsed.upiReference || null,
       },
-      user?.userId
+      user.userId
     );
     return NextResponse.json(result, {
       headers: { "Cache-Control": "private, no-store, max-age=0" },

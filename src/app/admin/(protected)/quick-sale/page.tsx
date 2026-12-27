@@ -1,5 +1,6 @@
 "use client";
 
+import { discountProblem } from "@/lib/payment-rules";
 import { useMemo, useState } from "react";
 import {
   CheckCircle2,
@@ -82,11 +83,12 @@ export default function QuickSalePage() {
     return !product || requested > product.stockQuantity - (product.reservedQuantity ?? 0);
   });
   const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
-  const discountNum = Math.max(0, Number(discount) || 0);
+  const discountNum = Number(discount);
+  const discountError = discountProblem(subtotal, discountNum);
   const total = Math.max(0, subtotal - discountNum);
 
   const handleCompleteSale = async () => {
-    if (lines.length === 0 || overLimit || saving) return;
+    if (lines.length === 0 || overLimit || saving || discountError) return;
     setSaving(true);
     setError("");
     try {
@@ -360,15 +362,20 @@ export default function QuickSalePage() {
             <input
               type="number"
               min={0}
+              max={subtotal}
+              step="0.01"
+              aria-invalid={!!discountError}
+              aria-describedby={discountError ? "discount-error" : undefined}
               value={discount}
               onChange={(e) => setDiscount(e.target.value)}
               className="mt-1 h-10 w-full rounded-xl border border-[#E5E7EB] px-3"
             />
           </label>
+          {discountError && <p id="discount-error" role="alert" className="text-sm text-red-700">{discountError}</p>}
 
           <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-3 text-lg font-bold text-[#111827]">
             <span>Total</span>
-            <span>{formatINR(total)}</span>
+            <span>{discountError ? "—" : formatINR(total)}</span>
           </div>
 
           {overLimit && <p role="alert" className="text-sm text-red-700">The combined quantity exceeds available stock. Reduce the quantity before billing.</p>}
@@ -378,7 +385,7 @@ export default function QuickSalePage() {
             type="button"
             size="lg"
             className="w-full"
-            disabled={saving || overLimit || lines.length === 0}
+            disabled={saving || overLimit || !!discountError || lines.length === 0}
             onClick={() => void handleCompleteSale()}
           >
             {saving ? "Saving Sale..." : "Complete Sale & Get Receipt"}

@@ -1,4 +1,6 @@
 "use client";
+import { paymentWindowMs } from "@/lib/payment-rules";
+import { usePaymentClock } from "@/components/usePaymentClock";
 
 import { registrationPhone, phoneFormatError } from "@/lib/registration-phone";
 import AddressBook from "./AddressBook";
@@ -44,6 +46,11 @@ export default function AccountPage() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<AccountUser | null>(null);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const deadlines = orders.filter(order => order.status === "PENDING_PAYMENT" &&
+    order.payment?.status === "AWAITING_PAYMENT").map(order => Date.parse(order.createdAt) + paymentWindowMs);
+  const paymentNow = usePaymentClock(deadlines.join(","));
+  const proofExpired = (order: OrderRecord) => order.payment?.status === "AWAITING_PAYMENT" &&
+    paymentNow >= Date.parse(order.createdAt) + paymentWindowMs;
   const [repairs, setRepairs] = useState<RepairBookingRecord[]>([]);
 
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
@@ -644,7 +651,10 @@ export default function AccountPage() {
                 <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#E5E7EB] pt-3">
                   {order.payment &&
                     order.payment.method === "UPI_QR" &&
-                    order.status !== "CANCELLED" &&
+                    order.status === "PENDING_PAYMENT" && proofExpired(order) && (
+                      <p className="text-sm text-amber-800">Payment window closed. If you paid, contact the store with your order number. Do not pay again.</p>
+                    )}
+                  {order.payment?.method === "UPI_QR" && order.status === "PENDING_PAYMENT" && !proofExpired(order) &&
                     (order.payment.status === "AWAITING_PAYMENT" ||
                       order.payment.status === "REJECTED") && (
                       <Button
@@ -682,7 +692,7 @@ export default function AccountPage() {
                   )}
                 </div>
 
-                {proofOrderId === order.id && (
+                {proofOrderId === order.id && !proofExpired(order) && (
                   <form
                     onSubmit={handleSubmitOrderProof}
                     className="mt-4 space-y-3 rounded-2xl border border-[#2563EB]/25 bg-[#F4F6FA] p-4"

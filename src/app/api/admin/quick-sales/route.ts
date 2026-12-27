@@ -1,3 +1,4 @@
+import { discountProblem } from "@/lib/payment-rules";
 import { holdVariant } from "@/lib/data/checkout-guards";
 import { catalogFilter } from "@/lib/data/demo-records";
 import crypto from "crypto";
@@ -125,7 +126,9 @@ export async function POST(req: Request) {
       (sum, item) => sum + item.unitPrice * item.quantity,
       0
     );
-    const totalAmount = Math.max(0, subtotal - parsed.discount);
+    const issue = discountProblem(subtotal, parsed.discount);
+    if (issue) throw new HttpError(issue, 400);
+    const totalAmount = (Math.round(subtotal * 100) - Math.round(parsed.discount * 100)) / 100;
     const billNumber = formatBillNumber(
       new Date().getFullYear(),
       crypto.randomBytes(3).toString("hex")

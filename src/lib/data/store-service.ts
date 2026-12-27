@@ -1,3 +1,4 @@
+import { codProblem, paymentWindowMs } from "@/lib/payment-rules";
 import { catalogFilter, demoCustomer, demoOrder, demoRepair, isDemoOffer, isDemoProduct } from "./demo-records";
 import { checkoutId, holdVariant, releaseVariant } from "./checkout-guards";
 import crypto from "crypto";
@@ -1071,6 +1072,10 @@ export async function placeOrderTransaction(
   const settings = await getCheckoutSettings();
   const paymentMethod = input.paymentMethod || "UPI_QR";
   const normalizedRef = normalizeUpiReference(input.upiReference);
+  if (input.screenshotUrl?.trim()) {
+    if (paymentMethod !== "UPI_QR") throw new HttpError("Only UPI orders accept payment proof.", 400);
+    await requireOwnedProof(input.screenshotUrl, userId);
+  }
 
   if (paymentMethod === "UPI_QR" && settings.upiEnabled === false) {
     throw new HttpError("UPI payment is currently disabled. Please choose another method.", 400);
@@ -1223,41 +1228,9 @@ export async function placeOrderTransaction(
 
       // Server-side COD eligibility checks
       if (paymentMethod === "CASH_ON_DELIVERY") {
-        const maxCod = Number(settings.maxCodAmount ?? 25000);
-        if (totalAmount > maxCod) {
-          throw new HttpError(
-            `Cash on Delivery is available up to ₹${maxCod.toLocaleString("en-IN")}. Please choose UPI payment.`,
-            400
-          );
-        }
-        const eligibleRaw = (settings.codEligibleLocations || "").trim();
-        if (input.fulfillmentType === "HOME_DELIVERY") {
-          if (eligibleRaw.length === 0) {
-            throw new HttpError(
-              "Cash on Delivery locations have not been configured yet. Please choose UPI payment or Store Pickup.",
-              400
-            );
-          }
-          const allowedPins = eligibleRaw
-            .split(/[,\n]+/)
-            .map((p) => p.trim().toLowerCase())
-            .filter(Boolean);
-          const customerPin = (input.shippingAddress?.postalCode || "")
-            .trim()
-            .toLowerCase();
-          const customerCity = (input.shippingAddress?.city || "")
-            .trim()
-            .toLowerCase();
-          const match = allowedPins.some(
-            (entry) => entry === customerPin || entry === customerCity
-          );
-          if (!match) {
-            throw new HttpError(
-              "Cash on Delivery is not available for this delivery location / PIN code.",
-              400
-            );
-          }
-        }
+        const issue = codProblem(totalAmount, Number(settings.maxCodAmount ?? 25000),
+          settings.codEligibleLocations, input.fulfillmentType === "HOME_DELIVERY" ? input.shippingAddress ?? {} : undefined);
+        if (issue) throw new HttpError(issue, 400);
       }
 
       const isCod = paymentMethod === "CASH_ON_DELIVERY";
@@ -1312,7 +1285,7 @@ export async function placeOrderTransaction(
               status: initialPaymentStatus,
               amount: totalAmount,
               upiReference: isCod ? null : normalizedRef,
-              screenshotUrl: isCod ? null : input.screenshotUrl || null,
+              screenshotUrl: isCod ? null : input.screenshotUrl?.trim() || null,
               submittedAt: !isCod && hasScreenshot ? new Date() : null,
               history: initialHistory as unknown as object,
             },
@@ -1482,11 +1455,33 @@ export async function requestOrderCancellation(
   });
 }
 
+async function requireOwnedProof(url: string, userId: string) {
+  const assetId = /^\/api\/uploads\/asset\/([A-Za-z0-9_-]+)$/.exec(url.trim())?.[1];
+  if (assetId) {
+    const asset = await prisma.uploadedAsset.findUnique({ where: { id: assetId },
+      select: { ownerId: true, folder: true, isPrivate: true } });
+    if (asset?.ownerId === userId && asset.isPrivate && asset.folder === "payments") return;
+  } else if (process.env.NODE_ENV !== "production") {
+    // Development uploads are local UUID filenames with ownership metadata.
+    const file = /^\/api\/uploads\/payments\/([a-f0-9-]{36}\.(?:jpg|png|webp))$/.exec(url.trim())?.[1];
+    if (file) {
+      const fs = await import("node:fs/promises");
+      const raw = await fs.readFile(`.data/uploads/payments/.${file}.meta.json`, "utf8").catch(() => "");
+      if (raw) {
+        const meta = JSON.parse(raw);
+        if (meta.ownerId === userId && meta.folder === "payments") return;
+      }
+    }
+  }
+  throw new HttpError("Upload a payment screenshot from your own account.", 403);
+}
+
 export async function submitOrderPaymentProof(
   orderId: string,
   input: { screenshotUrl: string; upiReference?: string | null },
-  userId?: string
+  userId: string
 ): Promise<{ ok: true }> {
+  if (!userId) throw new HttpError("Please sign in.", 401);
   const screenshotUrl = input.screenshotUrl.trim();
   if (!screenshotUrl) {
     throw new HttpError("Payment screenshot is required.", 400);
@@ -1497,40 +1492,48 @@ export async function submitOrderPaymentProof(
     throw new HttpError("Payment submission requires a live database connection.", 503);
   }
 
-  // Verify UploadedAsset ownership & intended payment purpose when using /api/uploads/asset/<id>
-  if (screenshotUrl.startsWith("/api/uploads/asset/")) {
-    const assetId = screenshotUrl.replace("/api/uploads/asset/", "").split("?")[0];
-    const asset = await prisma.uploadedAsset.findUnique({ where: { id: assetId } });
-    if (!asset || !asset.isPrivate || asset.folder !== "payments") {
-      throw new HttpError("Invalid payment screenshot asset.", 400);
-    }
-    if (userId && asset.ownerId && asset.ownerId !== userId) {
-      throw new HttpError("You cannot attach another customer's payment screenshot.", 403);
-    }
-  }
+  await requireOwnedProof(screenshotUrl, userId);
 
   const txResult = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
     const order = await tx.order.findUnique({
       where: { id: orderId },
-      include: { payment: true },
+      include: { payment: true, items: true },
     });
     if (!order || !order.payment) {
       return { kind: "NOT_FOUND" as const };
     }
-    if (order.userId && userId && order.userId !== userId) {
+    if (order.userId !== userId) {
       return { kind: "FORBIDDEN" as const };
     }
     if (order.payment.method !== PaymentMethod.UPI_QR) {
       return { kind: "WRONG_METHOD" as const };
     }
-    if (
-      order.status !== OrderStatus.PENDING_PAYMENT ||
-      order.payment.status === PaymentStatus.VERIFIED ||
-      order.payment.status === PaymentStatus.REFUNDED ||
-      order.payment.status === PaymentStatus.UNDER_INVESTIGATION
-    ) {
+    if (order.status !== OrderStatus.PENDING_PAYMENT || order.stockDeducted ||
+        (order.payment.status !== PaymentStatus.AWAITING_PAYMENT && order.payment.status !== PaymentStatus.REJECTED)) {
       return { kind: "INVALID_STATE" as const };
+    }
+
+    // Commit the release before returning the error. The order row is locked above.
+    if (order.payment.status === PaymentStatus.AWAITING_PAYMENT && !order.payment.screenshotUrl &&
+        Date.now() >= order.createdAt.getTime() + paymentWindowMs) {
+      const changed = await tx.order.updateMany({
+        where: { id: order.id, status: OrderStatus.PENDING_PAYMENT, stockDeducted: false },
+        data: { status: OrderStatus.CANCELLED, cancellationReason: "Payment reservation expired after 30 minutes" },
+      });
+      if (changed.count) {
+        for (const item of order.items) {
+          if (!item.productId) continue;
+          await releaseVariant(tx, item);
+          await tx.$executeRaw`
+            UPDATE "Inventory" SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${item.quantity}),
+              "updatedAt" = NOW() WHERE "productId" = ${item.productId}
+          `;
+        }
+        await tx.auditLog.create({ data: { actorId: userId, action: "RESERVATION_EXPIRED_ON_PROOF",
+          entityType: "Order", entityId: order.id, details: { orderNumber: order.orderNumber } } });
+      }
+      return { kind: "EXPIRED" as const };
     }
 
     if (normalizedRef) {
@@ -1591,6 +1594,10 @@ export async function submitOrderPaymentProof(
     return { kind: "OK" as const, wasRejected };
   });
 
+  if (txResult.kind === "EXPIRED") {
+    invalidateCatalogCache();
+    throw new HttpError("Reservation expired. If you have paid, contact the store with your order number. Do not pay again.", 409);
+  }
   if (txResult.kind === "NOT_FOUND") throw new HttpError("Order not found.", 404);
   if (txResult.kind === "FORBIDDEN") throw new HttpError("Forbidden.", 403);
   if (txResult.kind === "WRONG_METHOD") {
@@ -1840,7 +1847,7 @@ export async function verifyOrderPaymentAdmin(
         order.payment.method === PaymentMethod.UPI_QR &&
         order.payment.status === PaymentStatus.AWAITING_PAYMENT &&
         !order.payment.screenshotUrl &&
-        Date.now() - order.createdAt.getTime() > 30 * 60_000
+        Date.now() - order.createdAt.getTime() >= paymentWindowMs
       ) {
         const transitioned = await tx.order.updateMany({
           where: {

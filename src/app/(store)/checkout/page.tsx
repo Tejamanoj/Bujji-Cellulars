@@ -1,4 +1,6 @@
 "use client";
+import { codProblem, paymentWindowMs } from "@/lib/payment-rules";
+import { usePaymentClock } from "@/components/usePaymentClock";
 import LocationPicker from "@/components/customer/LocationPicker";
 
 import { contactErrors, phoneDigits, useFieldChecks, addressErrors } from "@/components/fieldChecks";
@@ -127,9 +129,6 @@ export default function CheckoutPage() {
   }
 
   const { checks, reload } = useAvailability(items);
-  const codIssue = delivery && postalCode.length === 6 && !!city.trim() && paymentMethod === "CASH_ON_DELIVERY" && settings?.codEligibleLocations != null &&
-    !settings.codEligibleLocations.split(/[,\n]+/).some(value =>
-      !!value.trim() && [postalCode, city.trim().toLowerCase()].includes(value.trim().toLowerCase()));
   const fields = useFieldChecks({
     ...contactErrors(customerName, customerPhone, customerEmail),
     ...(delivery ? addressErrors(draft) : {}),
@@ -215,6 +214,8 @@ export default function CheckoutPage() {
   const [uploadError, setUploadError] = useState("");
   const [submittingProof, setSubmittingProof] = useState(false);
   const [proofSubmitted, setProofSubmitted] = useState(false);
+  const deadline = pendingOrder && !proofSubmitted ? Date.parse(pendingOrder.createdAt) + paymentWindowMs : 0;
+  const paymentNow = usePaymentClock(deadline);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -235,6 +236,13 @@ export default function CheckoutPage() {
     0,
     subtotal - effectiveDiscount + deliveryFee + codCharge
   );
+
+  const codTotal = Math.max(0, subtotal - effectiveDiscount + deliveryFee + Number(settings?.codFee ?? 0));
+  const codReason = codProblem(codTotal, Number(settings?.maxCodAmount ?? 25000),
+    settings?.codEligibleLocations,
+    delivery && (!settings?.codEligibleLocations?.trim() || (postalCode.length === 6 && city.trim()))
+      ? { postalCode, city } : undefined);
+  const codIssue = paymentMethod === "CASH_ON_DELIVERY" && !!codReason;
 
   useEffect(() => {
     fetch("/api/orders", { cache: "no-store", signal: AbortSignal.timeout(15000) })
@@ -524,6 +532,13 @@ export default function CheckoutPage() {
 
   // Step 2: UPI Payment & Mandatory Screenshot Proof
   if (pendingOrder) {
+    if (paymentNow >= deadline && !submittingProof) {
+      return <div role="alert" className="mx-auto max-w-xl space-y-3 px-5 py-12">
+        <h1 className="text-xl font-bold">Payment window closed</h1>
+        <p>Do not pay again. If you paid, contact the store with your receipt and order number {pendingOrder.orderNumber}.</p>
+        <Link href="/account" className="text-blue-700 underline">Check My Orders</Link>
+      </div>;
+    }
     const upiId = pendingOrder.paymentUpiId || settings?.upiId || "bujjicellulars@upi";
     const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
     const intentUrl = buildUpiIntent(
@@ -541,6 +556,9 @@ export default function CheckoutPage() {
             <div>
               <p className="text-xs font-mono font-semibold text-[#2563EB]">
                 Order Reserved: {pendingOrder.orderNumber}
+              </p>
+              <p className="text-sm text-amber-800">
+                Submit proof within 30 minutes, by {new Date(deadline).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST.
               </p>
               <h1 className="mt-1 text-2xl font-bold text-[#111827]">
                 Complete UPI Payment
@@ -752,8 +770,7 @@ export default function CheckoutPage() {
             </Button>
 
             <p className="text-center text-xs text-[#64748B]">
-              Having trouble uploading? Your order is saved safely — you can
-              finish submitting proof anytime in{" "}
+              You can also submit proof before the deadline in{" "}
               <Link href="/account" className="font-semibold text-[#2563EB] hover:underline">
                 My Orders
               </Link>
@@ -986,6 +1003,7 @@ export default function CheckoutPage() {
               {codEnabled && (
                 <button
                   type="button"
+                  disabled={!!codReason}
                   onClick={() => setPaymentMethod("CASH_ON_DELIVERY")}
                   className={`flex w-full items-start gap-3 rounded-2xl border p-4 text-left transition cursor-pointer ${
                     paymentMethod === "CASH_ON_DELIVERY"
@@ -1005,6 +1023,7 @@ export default function CheckoutPage() {
                         : " (No extra COD fee)"}. Up to{" "}
                       {formatINR(Number(settings?.maxCodAmount ?? 25000))}.
                     </p>
+                    {codReason && <p className="mt-1 text-sm text-red-700">{codReason}</p>}
                   </div>
                 </button>
               )}
@@ -1090,7 +1109,7 @@ export default function CheckoutPage() {
               <Link href="/cart">Review cart</Link><button type="button" onClick={reload}>Check stock again</button>
             </div>}
             {couponPending && <p role="status">Checking your coupon…</p>}
-            {codIssue && <p role="alert" className="text-sm text-red-700">Choose UPI or store pickup. COD is unavailable for this location.</p>}
+            {codIssue && <p role="alert" className="text-sm text-red-700">{codReason}</p>}
             <Button
               type="submit"
               size="lg"
