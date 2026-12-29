@@ -1,6 +1,9 @@
 import { demoProducts } from "./demo-products";
 
-export const catalogFilter = { NOT: demoProducts };
+// Keep demo inventory out of sales, reports and the public catalogue.
+export const catalogFilter = {
+  NOT: [...demoProducts, { isDemo: true }, { slug: { startsWith: "demo-" } }],
+};
 export function isDemoProduct(item: { slug: string; model: string; name: string; isDemo?: boolean }) {
   if (item.isDemo) return true;
   if (item.slug.startsWith("demo-")) return true;

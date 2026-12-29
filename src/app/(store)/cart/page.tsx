@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -8,67 +7,23 @@ import {
   Minus,
   Plus,
   ShoppingBag,
-  Tag,
   Trash2,
 } from "lucide-react";
 import { useAvailability } from "@/components/cart/availability";
 import { useCart } from "@/components/cart/CartProvider";
 import { formatINR } from "@/lib/utilities/cn";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
 
 export default function CartPage() {
   const {
     items,
     subtotal,
-    couponCode,
-    couponDiscount,
-    couponPending,
     mounted,
     updateQuantity,
     removeItem,
-    applyCouponState,
   } = useCart();
 
   const { checks, reload } = useAvailability(items);
-  const [codeInput, setCodeInput] = useState(couponCode || "");
-  const [couponError, setCouponError] = useState("");
-  const [applyingCoupon, setApplyingCoupon] = useState(false);
-
-  const effectiveDiscount = Math.min(couponDiscount, subtotal);
-  const grandTotal = Math.max(0, subtotal - effectiveDiscount);
-
-  const handleApplyCoupon = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCouponError("");
-    if (!codeInput.trim()) {
-      applyCouponState("", 0);
-      return;
-    }
-    setApplyingCoupon(true);
-    try {
-      const res = await fetch("/api/coupons/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: codeInput.trim(), subtotal }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        coupon?: { code: string };
-        discount?: number;
-      };
-      if (!res.ok) {
-        setCouponError(data.error || "Invalid coupon code.");
-        applyCouponState("", 0);
-      } else if (data.coupon) {
-        applyCouponState(data.coupon.code, data.discount || 0, subtotal);
-      }
-    } catch {
-      setCouponError("Unable to validate coupon right now.");
-    } finally {
-      setApplyingCoupon(false);
-    }
-  };
-
   if (!mounted) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
@@ -205,70 +160,20 @@ export default function CartPage() {
                 </span>
               </h2>
 
-              <form onSubmit={handleApplyCoupon} className="space-y-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-                  Apply Coupon Code
-                </label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Tag className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-                    <input
-                      type="text"
-                      value={codeInput}
-                      onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                      placeholder="Enter coupon code"
-                      className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-white pl-9 pr-3 text-sm uppercase text-[#111827] focus:border-[#2563EB] focus:outline-none"
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    size="sm"
-                    disabled={applyingCoupon}
-                    className="h-10"
-                  >
-                    Apply
-                  </Button>
-                </div>
-                {couponError && (
-                  <p className="text-xs font-medium text-red-600">{couponError}</p>
-                )}
-                {couponCode && effectiveDiscount > 0 && (
-                  <p className="text-xs font-medium text-emerald-700">
-                    Applied {couponCode}: -{formatINR(effectiveDiscount)}
-                  </p>
-                )}
-              </form>
-
               <div className="space-y-2.5 border-t border-[#E5E7EB] pt-4 text-sm">
-                <div className="flex justify-between text-[#64748B]">
-                  <span>Subtotal</span>
-                  <span className="font-medium text-[#111827]">
-                    {formatINR(subtotal)}
-                  </span>
-                </div>
                 <div className="flex justify-between text-[#64748B]">
                   <span>Delivery Charges</span>
                   <span className="font-medium text-[#111827]">
                     At checkout
                   </span>
                 </div>
-                {effectiveDiscount > 0 && (
-                  <div className="flex justify-between text-emerald-700">
-                    <span>Coupon Discount</span>
-                    <span className="font-medium">
-                      -{formatINR(effectiveDiscount)}
-                    </span>
-                  </div>
-                )}
                 <div className="flex justify-between border-t border-[#E5E7EB] pt-3 text-base font-bold text-[#111827]">
                   <span>Total before delivery</span>
-                  <span>{formatINR(grandTotal)}</span>
+                  <span>{formatINR(subtotal)}</span>
                 </div>
               </div>
 
-              {couponPending || applyingCoupon ? <p role="status">Checking your coupon…</p> :
-              !checks || checks.some(c => c.error) ? (
+              {!checks || checks.some(c => c.error) ? (
                 <button type="button" className="w-full rounded-xl bg-blue-50 p-3 text-blue-700" onClick={reload}>
                   {checks ? "Check stock again" : "Checking stock…"}
                 </button>

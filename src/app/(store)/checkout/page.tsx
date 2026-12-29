@@ -1,4 +1,5 @@
 "use client";
+import { merchantUpi } from "@/lib/store-details";
 import { codProblem, paymentWindowMs } from "@/lib/payment-rules";
 import { usePaymentClock } from "@/components/usePaymentClock";
 import LocationPicker from "@/components/customer/LocationPicker";
@@ -80,7 +81,7 @@ function buildUpiIntent(
 }
 
 export default function CheckoutPage() {
-  const { items, subtotal, couponCode, couponDiscount, couponPending, checkoutKey, mounted, clearCart } =
+  const { items, subtotal, checkoutKey, mounted, clearCart } =
     useCart();
 
   const placing = useRef(false);
@@ -231,13 +232,12 @@ export default function CheckoutPage() {
       : standardFee;
   const codCharge =
     paymentMethod === "CASH_ON_DELIVERY" ? Number(settings?.codFee ?? 0) : 0;
-  const effectiveDiscount = Math.min(couponDiscount, subtotal);
   const totalPayable = Math.max(
     0,
-    subtotal - effectiveDiscount + deliveryFee + codCharge
+    subtotal + deliveryFee + codCharge
   );
 
-  const codTotal = Math.max(0, subtotal - effectiveDiscount + deliveryFee + Number(settings?.codFee ?? 0));
+  const codTotal = Math.max(0, subtotal + deliveryFee + Number(settings?.codFee ?? 0));
   const codReason = codProblem(codTotal, Number(settings?.maxCodAmount ?? 25000),
     settings?.codEligibleLocations,
     delivery && (!settings?.codEligibleLocations?.trim() || (postalCode.length === 6 && city.trim()))
@@ -284,7 +284,8 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!pendingOrder) return;
-    const upiId = pendingOrder.paymentUpiId || settings?.upiId || "bujjicellulars@upi";
+    const upiId = merchantUpi(pendingOrder.paymentUpiId || settings?.upiId);
+    if (!upiId) return;
     const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
     const uri = buildUpiIntent(
       "qr",
@@ -314,7 +315,7 @@ export default function CheckoutPage() {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving || submitting || placing.current || !checkoutKey || !settings || couponPending) return;
+    if (saving || submitting || placing.current || !checkoutKey || !settings) return;
     if (!fields.validate() || codIssue) return;
     setError("");
     placing.current = true;
@@ -341,7 +342,6 @@ export default function CheckoutPage() {
             fulfillmentType === "HOME_DELIVERY"
               ? { addressLine1, addressLine2, city, state: stateName, postalCode }
               : undefined,
-          couponCode: couponCode || undefined,
           items: items.map((i) => ({
             customizationId: i.customizationId,
             productId: i.customizationId ? undefined : i.productId,
@@ -539,7 +539,11 @@ export default function CheckoutPage() {
         <Link href="/account" className="text-blue-700 underline">Check My Orders</Link>
       </div>;
     }
-    const upiId = pendingOrder.paymentUpiId || settings?.upiId || "bujjicellulars@upi";
+    const upiId = merchantUpi(pendingOrder.paymentUpiId || settings?.upiId);
+    if (!upiId) return <div role="alert" className="mx-auto max-w-xl px-5 py-12">
+      Payment details are unavailable. Do not pay again. Check order {pendingOrder.orderNumber} in{" "}
+      <Link href="/account" className="text-blue-700 underline">My Orders</Link>.
+    </div>;
     const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
     const intentUrl = buildUpiIntent(
       upiApp,
@@ -1076,12 +1080,6 @@ export default function CheckoutPage() {
                 <span>Subtotal</span>
                 <span>{formatINR(subtotal)}</span>
               </div>
-              {effectiveDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Discount ({couponCode})</span>
-                  <span>−{formatINR(effectiveDiscount)}</span>
-                </div>
-              )}
               <div className="flex justify-between text-[#64748B]">
                 <span>Delivery</span>
                 <span>{deliveryFee === 0 ? "Free" : formatINR(deliveryFee)}</span>
@@ -1108,12 +1106,11 @@ export default function CheckoutPage() {
             {checks?.some(c => c.error) && <div className="flex flex-wrap justify-between text-sm font-semibold text-blue-700">
               <Link href="/cart">Review cart</Link><button type="button" onClick={reload}>Check stock again</button>
             </div>}
-            {couponPending && <p role="status">Checking your coupon…</p>}
             {codIssue && <p role="alert" className="text-sm text-red-700">{codReason}</p>}
             <Button
               type="submit"
               size="lg"
-              disabled={couponPending || submitting || saving || !checks || checks.some(c => !!c.error) || codIssue}
+              disabled={submitting || saving || !checks || checks.some(c => !!c.error) || codIssue}
               className="w-full"
             >
               {submitting

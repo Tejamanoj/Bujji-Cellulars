@@ -32,9 +32,6 @@ interface CartContextValue {
   items: CartLineItem[];
   totalItems: number;
   subtotal: number;
-  couponCode: string;
-  couponDiscount: number;
-  couponPending: boolean;
   checkoutKey: string;
   mounted: boolean;
   toastActive: boolean;
@@ -45,7 +42,6 @@ interface CartContextValue {
   addItem: (item: Omit<CartLineItem, "key"> & { key?: string }) => Promise<string>;
   removeItem: (key: string) => void;
   updateQuantity: (key: string, quantity: number) => void;
-  applyCouponState: (code: string, discount: number, subtotal?: number) => void;
   clearCart: () => void;
 }
 
@@ -63,9 +59,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const current = useRef<CartLineItem[]>([]);
   const checking = useRef(false);
   const [items, setItems] = useState<CartLineItem[]>([]);
-  const [couponCode, setCouponCode] = useState("");
   const [checkoutKey, setCheckoutKey] = useState("");
-  const [quote, setQuote] = useState<{ code: string; subtotal: number; discount: number }>();
   const [mounted, setMounted] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -104,17 +98,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (raw) {
           const parsed = JSON.parse(raw) as {
             items?: CartLineItem[];
-            couponCode?: string;
             checkoutKey?: string;
           };
           if (Array.isArray(parsed.items)) {
-            const items = parsed.items.filter(item => !demoProducts.some(p => p.slug === item.slug && p.name === item.name));
+            const items = parsed.items.filter(item => !item.slug?.startsWith("demo-") && !demoProducts.some(p => p.slug === item.slug && p.name === item.name));
             current.current = items;
             setItems(items);
-            if (items.length !== parsed.items.length) { parsed.couponCode = ""; parsed.checkoutKey = undefined; }
+            if (items.length !== parsed.items.length) { parsed.checkoutKey = undefined; }
           }
-          if (typeof parsed.couponCode === "string")
-            setCouponCode(parsed.couponCode);
           if (typeof parsed.checkoutKey === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(parsed.checkoutKey))
             setCheckoutKey(parsed.checkoutKey);
         }
@@ -131,12 +122,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ items, couponCode, checkoutKey })
+        JSON.stringify({ items, checkoutKey })
       );
     } catch {
       // Ignore quota errors
     }
-  }, [items, couponCode, checkoutKey, mounted]);
+  }, [items, checkoutKey, mounted]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -202,17 +193,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems(current.current);
   }, [removeItem, showToast]);
 
-  const applyCouponState = useCallback((code: string, discount: number, subtotal = 0) => {
-    setCouponCode(code);
-    setQuote({ code, subtotal, discount });
-  }, []);
-
   const clearCart = useCallback(() => {
     current.current = [];
     setCheckoutKey(newCartKey());
     setItems(current.current);
-    setCouponCode("");
-    setQuote(undefined);
   }, []);
 
   const totalItems = useMemo(
@@ -225,29 +209,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [items]
   );
 
-  const couponPending = !!couponCode && (quote?.code !== couponCode || quote.subtotal !== subtotal);
-  const couponDiscount = couponCode && !couponPending ? quote?.discount ?? 0 : 0;
-  useEffect(() => {
-    if (!couponPending) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    fetch("/api/coupons/validate", {
-      method: "POST", signal, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: couponCode, subtotal }),
-    }).then(async response => {
-      const result = await response.json();
-      if (signal.aborted) return;
-      if (!response.ok || !Number.isFinite(result.discount)) throw new Error();
-      setQuote({ code: couponCode, subtotal, discount: result.discount });
-    }).catch(() => {
-      if (signal.aborted) return;
-      setCouponCode("");
-      setQuote(undefined);
-      showToast("Coupon removed. Check the new total before ordering.");
-    });
-    return () => controller.abort();
-  }, [couponCode, couponPending, subtotal, showToast]);
-
   const toastActive = Boolean(toastMessage);
 
   const value = useMemo<CartContextValue>(
@@ -255,9 +216,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
       items,
       totalItems,
       subtotal,
-      couponCode,
-      couponDiscount,
-      couponPending,
       checkoutKey,
       mounted,
       toastActive,
@@ -268,16 +226,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
       addItem,
       removeItem,
       updateQuantity,
-      applyCouponState,
       clearCart,
     }),
     [
       items,
       totalItems,
       subtotal,
-      couponCode,
-      couponDiscount,
-      couponPending,
       checkoutKey,
       mounted,
       toastActive,
@@ -287,7 +241,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
       addItem,
       removeItem,
       updateQuantity,
-      applyCouponState,
       clearCart,
     ]
   );

@@ -1,3 +1,4 @@
+import { publicContact } from "@/lib/store-details";
 import Image from "next/image";
 import Link from "next/link";
 import { cacheLife, cacheTag } from "next/cache";
@@ -12,7 +13,8 @@ async function loadPublicFooterSettings() {
   "use cache";
   cacheTag("store-settings");
   cacheLife({ stale: 60, revalidate: 60, expire: 300 });
-  return getStoreSettings();
+  const settings = await getStoreSettings();
+  return { ...settings, ...publicContact(settings) };
 }
 
 const SHOP_LINKS = [
@@ -151,28 +153,19 @@ export async function Footer() {
               Visit &amp; Contact
             </h3>
             <ul className="space-y-3 text-sm text-[#64748B]">
-              <li className="flex items-start gap-2.5">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
-                <span>{settings.storeAddress}</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <Phone className="h-4 w-4 shrink-0 text-[#2563EB]" />
-                <a
-                  href={cleanPhoneHref}
-                  className="hover:text-[#111827]"
-                >
-                  {settings.storePhone}
-                </a>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <Mail className="h-4 w-4 shrink-0 text-[#2563EB]" />
-                <a
-                  href={`mailto:${settings.storeEmail}`}
-                  className="hover:text-[#111827]"
-                >
-                  {settings.storeEmail}
-                </a>
-              </li>
+              {settings.storeAddress && <li className="flex items-start gap-2.5">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0" />{settings.storeAddress}
+              </li>}
+              {settings.storePhone && <li className="flex items-center gap-2.5">
+                <Phone className="h-4 w-4 shrink-0" />
+                <a href={cleanPhoneHref} className="hover:text-[#111827]">{settings.storePhone}</a>
+              </li>}
+              {settings.storeEmail && <li className="flex items-center gap-2.5">
+                <Mail className="h-4 w-4 shrink-0" />
+                <a href={`mailto:${settings.storeEmail}`} className="hover:text-[#111827]">{settings.storeEmail}</a>
+              </li>}
+              {!settings.storeAddress && !settings.storePhone && !settings.storeEmail &&
+                <li>Contact details coming soon.</li>}
             </ul>
           </div>
         </div>

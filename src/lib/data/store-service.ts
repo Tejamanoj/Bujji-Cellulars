@@ -1,5 +1,6 @@
+import { merchantUpi, publicContact } from "@/lib/store-details";
 import { codProblem, paymentWindowMs } from "@/lib/payment-rules";
-import { catalogFilter, demoCustomer, demoOrder, demoRepair, isDemoOffer, isDemoProduct } from "./demo-records";
+import { catalogFilter, demoCustomer, demoOrder, demoRepair, isDemoProduct } from "./demo-records";
 import { checkoutId, holdVariant, releaseVariant } from "./checkout-guards";
 import crypto from "crypto";
 import {
@@ -24,7 +25,6 @@ import { emitAdminNotification } from "@/lib/notifications/admin-notify";
 import type {
   AuditLogRecord,
   CategoryRecord,
-  CouponRecord,
   CustomizationRecord,
   InventoryTransactionRecord,
   OrderRecord,
@@ -372,7 +372,8 @@ async function readStoreSettings(): Promise<StoreSettingsRecord | null> {
 export async function getCheckoutSettings() {
   const data = await readStoreSettings();
   if (!data) throw new HttpError("Checkout settings unavailable. Please retry.", 503);
-  return data;
+  const upiId = merchantUpi(data.upiId);
+  return { ...data, ...publicContact(data), upiId, upiEnabled: !!upiId && data.upiEnabled !== false };
 }
 
 export async function getStoreSettings(): Promise<StoreSettingsRecord> {
@@ -637,30 +638,6 @@ export async function getProductBySlug(slug: string): Promise<ProductRecord | nu
   const all = await listProducts();
   const cachedMatch = all.find((p) => p.slug === slug);
   return cachedMatch ?? null;
-}
-
-export async function getCouponByCode(code: string): Promise<CouponRecord | null> {
-  const normalized = code.trim().toUpperCase();
-  if (!normalized) return null;
-
-  if (await isDatabaseAvailable()) {
-    const c = await prisma.coupon.findUnique({ where: { code: normalized } });
-    if (!c || !c.isActive || isDemoOffer(c)) return null;
-    if (c.expiresAt && c.expiresAt.getTime() < Date.now()) return null;
-    return {
-      id: c.id,
-      code: c.code,
-      description: c.description,
-      discountType: c.discountType === "PERCENT" ? "PERCENT" : "FLAT",
-      discountValue: Number(c.discountValue.toString()),
-      minOrderValue: Number(c.minOrderValue.toString()),
-      maxDiscount: c.maxDiscount ? Number(c.maxDiscount.toString()) : null,
-      isActive: c.isActive,
-    };
-  }
-
-  const db = await readLocalStore();
-  return db.coupons.find((c) => c.code === normalized && c.isActive && !isDemoOffer(c)) ?? null;
 }
 
 export async function authenticateUser(email: string, password: string) {
@@ -1065,6 +1042,7 @@ export async function placeOrderTransaction(
   userId?: string
 ): Promise<OrderRecord> {
   if (!userId || !input.checkoutKey) throw new HttpError("Please refresh checkout.", 400);
+  if (input.couponCode) throw new HttpError("Coupons are no longer available. Refresh your cart to review the total.", 409);
   const id = checkoutId(userId, input.checkoutKey);
   const duplicate = () => new HttpError("This cart was already ordered. Check My Orders before trying again.", 409);
   if (!await isDatabaseAvailable()) throw new HttpError("Checkout unavailable. Please retry.", 503);
@@ -1184,31 +1162,6 @@ export async function placeOrderTransaction(
         throw new Error("No valid order items provided.");
       }
 
-      let discountAmount = 0;
-      let couponId: string | undefined;
-      let couponCodeUsed: string | null = null;
-      if (input.couponCode) {
-        const coupon = await tx.coupon.findUnique({
-          where: { code: input.couponCode.trim().toUpperCase() },
-        });
-        if (!coupon || isDemoOffer(coupon) || !coupon.isActive ||
-            (coupon.expiresAt && coupon.expiresAt.getTime() <= Date.now()) ||
-            subtotal < Number(coupon.minOrderValue)) {
-          throw new HttpError("Coupon no longer applies. Remove or reapply it in your cart.", 409);
-        } else {
-          couponId = coupon.id;
-          couponCodeUsed = coupon.code;
-          if (coupon.discountType === "PERCENT") {
-            const raw = Math.round((subtotal * Number(coupon.discountValue.toString())) / 100);
-            const cap = coupon.maxDiscount ? Number(coupon.maxDiscount.toString()) : raw;
-            discountAmount = Math.min(raw, cap);
-          } else {
-            discountAmount = Number(coupon.discountValue.toString());
-          }
-          discountAmount = Math.min(discountAmount, subtotal);
-        }
-      }
-
       const deliveryFee =
         input.fulfillmentType === "STORE_PICKUP" || subtotal >= settings.freeDeliveryAbove
           ? 0
@@ -1219,7 +1172,7 @@ export async function placeOrderTransaction(
 
       const totalAmount = Math.max(
         0,
-        subtotal - discountAmount + deliveryFee + codFee
+        subtotal + deliveryFee + codFee
       );
 
       if (Math.round(totalAmount * 100) !== Math.round(input.expectedTotal * 100)) {
@@ -1271,11 +1224,10 @@ export async function placeOrderTransaction(
           subtotal,
           deliveryFee,
           codFee,
-          discountAmount,
+          discountAmount: 0,
           totalAmount,
           paymentUpiId: isCod ? null : settings.upiId,
           paymentUpiName: isCod ? null : settings.upiDisplayName,
-          couponId,
           stockDeducted: false,
           stockRestored: false,
           items: { create: lineItems },
@@ -1319,7 +1271,7 @@ export async function placeOrderTransaction(
         totalAmount: Number(created.totalAmount.toString()),
         paymentUpiId: created.paymentUpiId,
         paymentUpiName: created.paymentUpiName,
-        couponCode: couponCodeUsed,
+        couponCode: null,
         cancellationReason: created.cancellationReason,
         stockDeducted: created.stockDeducted,
         stockRestored: created.stockRestored,

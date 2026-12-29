@@ -1,3 +1,4 @@
+import { publicContact } from "@/lib/store-details";
 import { cacheLife, cacheTag } from "next/cache";
 import { Clock, MapPin, Phone, ShieldCheck } from "lucide-react";
 import { ScrollReveal } from "@/components/ui/MotionPrimitives";
@@ -8,7 +9,7 @@ async function loadPublicStoreInfoSettings() {
   "use cache";
   cacheTag("store-settings");
   cacheLife({ stale: 60, revalidate: 60, expire: 300 });
-  return getStoreSettings();
+  return publicContact(await getStoreSettings());
 }
 
 export async function StoreInfoSection() {
@@ -43,7 +44,7 @@ export async function StoreInfoSection() {
                   Store Address
                 </h3>
                 <p className="mt-1 text-sm text-[#64748B]">
-                  {settings.storeAddress}
+                  {settings.storeAddress || "Address coming soon."}
                 </p>
               </div>
 
@@ -53,7 +54,7 @@ export async function StoreInfoSection() {
                   Opening Hours
                 </h3>
                 <p className="mt-1 text-sm text-[#64748B]">
-                  Call before visiting to confirm opening hours.
+                  {settings.storePhone ? "Call before visiting to confirm opening hours." : "Opening hours coming soon."}
                 </p>
               </div>
 
@@ -64,8 +65,9 @@ export async function StoreInfoSection() {
                 </h3>
                 <p className="mt-1 text-sm text-[#64748B]">
                   {settings.storePhone}
-                  <br />
+                  {settings.storePhone && settings.storeEmail && <br />}
                   {settings.storeEmail}
+                  {!settings.storePhone && !settings.storeEmail && "Contact details coming soon."}
                 </p>
               </div>
 

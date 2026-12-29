@@ -74,7 +74,7 @@ export function ShopCatalogClient() {
           brands: string[];
         };
         if (signal.aborted) return;
-        setProducts(data.items);
+        setProducts(data.items.filter(item => !item.isDemo && !item.slug.startsWith("demo-")));
         setTotal(data.total);
         setTotalPages(data.totalPages);
         setCategories(data.categories);
@@ -143,9 +143,6 @@ export function ShopCatalogClient() {
           <p className="mt-1 text-sm text-[#64748B]">
             {loading ? "Loading catalog..." : `${total} ${total === 1 ? "listing" : "listings"}`}
           </p>
-          {!loading && products.some(p => p.isDemo || p.slug.startsWith("demo-")) && (
-            <p className="mt-1 text-sm text-slate-600">Sample listings are for display only. Select In Stock Only to see products for sale.</p>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

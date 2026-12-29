@@ -63,10 +63,8 @@ const tx = {
     update({ where, data }) { Object.assign(db.orders[where.id].payment, data); },
     findMany: () => [],
   },
-  coupon: { findUnique: () => ({ code: "TEN", isActive: true, discountType: "PERCENT",
-    discountValue: 10, minOrderValue: 1500 }) },
   storeSettings: { findUnique: () => ({ maxCodAmount: 25000, codFee: 0,
-    freeDeliveryAbove: 2000, standardDeliveryFee: 99, codEnabled: true, upiEnabled: true }) },
+    upiId: "test@invalid", freeDeliveryAbove: 2000, standardDeliveryFee: 99, codEnabled: true, upiEnabled: true }) },
 };
 let queue = Promise.resolve();
 const prisma = { ...tx, $transaction(fn) {
@@ -104,13 +102,16 @@ await cancel(Object.keys(db.orders)[0]);
 assert.deepEqual(stock(), [5,0,1,1]);
 reset();
 db.red = 5;
-const input = { ...order(2), couponCode: "TEN", expectedTotal: 1800 };
+await assert.rejects(place({ ...order(2), couponCode: "TEN", expectedTotal: 1800 }), /Coupons are no longer available/);
+assert.deepEqual(stock(), [5,0,5,0]);
+const input = { ...order(2), expectedTotal: 2000 };
 const repeated = await Promise.allSettled([place(input), place(input)]);
 assert.equal(repeated.filter(r => r.status === "fulfilled").length, 1);
 await assert.rejects(place(input), /already ordered/);
 assert.deepEqual(stock(), [5,2,3,1]);
 const id = Object.keys(db.orders)[0];
-assert.equal(db.orders[id].totalAmount, 1800);
+assert.equal(db.orders[id].totalAmount, 2000);
+assert.equal(db.orders[id].discountAmount, 0);
 await service.verifyOrderPaymentAdmin(id, "CASH_COLLECTED", "", "staff");
 assert.deepEqual(stock(), [3,0,3,1]);
 await cancel(id);
