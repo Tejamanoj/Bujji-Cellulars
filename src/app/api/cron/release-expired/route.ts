@@ -1,3 +1,4 @@
+import { paymentWindowMinutes } from "@/lib/payment-rules";
 import { NextResponse } from "next/server";
 import { releaseExpiredReservations } from "@/lib/data/store-service";
 import { handleApiError } from "@/lib/api-helpers";
@@ -25,9 +26,9 @@ export async function GET(req: Request) {
       );
     }
 
-    const releasedOrders = await releaseExpiredReservations(30);
+    const releasedOrders = await releaseExpiredReservations();
     return NextResponse.json(
-      { releasedOrders, maxAgeMinutes: 30 },
+      { releasedOrders, maxAgeMinutes: paymentWindowMinutes },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } }
     );
   } catch (error) {

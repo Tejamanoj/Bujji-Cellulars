@@ -1,4 +1,5 @@
-export const paymentWindowMs = 30 * 60_000;
+export const paymentWindowMinutes = 10;
+export const paymentWindowMs = paymentWindowMinutes * 60_000;
 
 export function codProblem(total: number, limit: number, locations: string | null | undefined,
   address?: { postalCode?: string; city?: string }) {

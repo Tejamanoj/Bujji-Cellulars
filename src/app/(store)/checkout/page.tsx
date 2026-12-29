@@ -1,6 +1,6 @@
 "use client";
 import { merchantUpi } from "@/lib/store-details";
-import { codProblem, paymentWindowMs } from "@/lib/payment-rules";
+import { codProblem, paymentWindowMinutes, paymentWindowMs } from "@/lib/payment-rules";
 import { usePaymentClock } from "@/components/usePaymentClock";
 import LocationPicker from "@/components/customer/LocationPicker";
 
@@ -539,7 +539,7 @@ export default function CheckoutPage() {
                 Order Reserved: {pendingOrder.orderNumber}
               </p>
               <p className="text-sm text-amber-800">
-                Submit proof within 30 minutes, by {new Date(deadline).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST.
+                Submit proof within {paymentWindowMinutes} minutes, by {new Date(deadline).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST.
               </p>
               <h1 className="mt-1 text-2xl font-bold text-[#111827]">
                 Pay via UPI

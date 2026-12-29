@@ -1,5 +1,5 @@
 import { merchantUpi, publicContact } from "@/lib/store-details";
-import { codProblem, paymentWindowMs } from "@/lib/payment-rules";
+import { codProblem, paymentWindowMinutes, paymentWindowMs } from "@/lib/payment-rules";
 import { catalogFilter, demoCustomer, demoOrder, demoRepair, isDemoProduct } from "./demo-records";
 import { checkoutId, holdVariant, releaseVariant } from "./checkout-guards";
 import crypto from "crypto";
@@ -51,7 +51,7 @@ let cachedSettings: { data: StoreSettingsRecord; ts: number } | null = null;
 let pendingProductsPromise: Promise<ProductRecord[]> | null = null;
 let pendingCategoriesPromise: Promise<CategoryRecord[]> | null = null;
 let pendingSettingsPromise: Promise<StoreSettingsRecord> | null = null;
-let lastExpirySweepTs = 0;
+let lastExpirySweepTs = -Infinity;
 
 export function invalidateCatalogCache() {
   cachedProducts = null;
@@ -67,7 +67,7 @@ export function invalidateCatalogCache() {
  * Uses conditional updateMany so concurrent invocations cannot double-release stock.
  */
 export async function releaseExpiredReservations(
-  maxAgeMinutes = 30,
+  maxAgeMinutes = paymentWindowMinutes,
   actorId?: string
 ): Promise<number> {
   if (!(await isDatabaseAvailable())) {
@@ -81,7 +81,7 @@ export async function releaseExpiredReservations(
         where: {
           status: OrderStatus.PENDING_PAYMENT,
           stockDeducted: false,
-          createdAt: { lt: cutoff },
+          createdAt: { lte: cutoff },
           payment: {
             method: PaymentMethod.UPI_QR,
             status: PaymentStatus.AWAITING_PAYMENT,
@@ -194,7 +194,7 @@ export async function releaseExpiredReservations(
  * Throttled automatic sweep invoked during checkout & inventory operations
  * (runs at most once per 60 seconds per warm serverless instance).
  */
-export async function maybeReleaseExpiredReservations(maxAgeMinutes = 30): Promise<void> {
+export async function maybeReleaseExpiredReservations(maxAgeMinutes = paymentWindowMinutes): Promise<void> {
   const now = performance.now();
   if (now - lastExpirySweepTs < 60_000) return;
   lastExpirySweepTs = now;
@@ -1041,7 +1041,7 @@ export async function placeOrderTransaction(
     throw new HttpError("Cash on Delivery is currently disabled.", 400);
   }
 
-  await maybeReleaseExpiredReservations(30);
+  await maybeReleaseExpiredReservations();
   const orderNumber = `BC-${new Date().getFullYear()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
   {
@@ -1450,7 +1450,7 @@ export async function submitOrderPaymentProof(
         Date.now() >= order.createdAt.getTime() + paymentWindowMs) {
       const changed = await tx.order.updateMany({
         where: { id: order.id, status: OrderStatus.PENDING_PAYMENT, stockDeducted: false },
-        data: { status: OrderStatus.CANCELLED, cancellationReason: "Payment reservation expired after 30 minutes" },
+        data: { status: OrderStatus.CANCELLED, cancellationReason: `Payment reservation expired after ${paymentWindowMinutes} minutes` },
       });
       if (changed.count) {
         for (const item of order.items) {
@@ -1805,7 +1805,7 @@ export async function verifyOrderPaymentAdmin(
           data: {
             status: OrderStatus.CANCELLED,
             cancellationReason:
-              "Reservation expired after 30 minutes prior to payment verification",
+              `Reservation expired after ${paymentWindowMinutes} minutes prior to payment verification`,
           },
         });
         if (transitioned.count > 0) {
@@ -1921,7 +1921,7 @@ export async function verifyOrderPaymentAdmin(
     }
     if (txResult.kind === "EXPIRED") {
       throw new HttpError(
-        "Reservation expired after 30 minutes. Stock has been released and this order cannot be confirmed.",
+        `Reservation expired after ${paymentWindowMinutes} minutes. Stock has been released and this order cannot be confirmed.`,
         409
       );
     }
@@ -1970,14 +1970,14 @@ export async function verifyOrderPaymentAdmin(
       action === "VERIFY" &&
       order.status === "PENDING_PAYMENT" &&
       !order.stockDeducted &&
-      Date.now() - new Date(order.createdAt).getTime() > 30 * 60_000
+      Date.now() - new Date(order.createdAt).getTime() >= paymentWindowMs
     ) {
       order.status = "CANCELLED";
       order.cancellationReason =
-        "Reservation expired after 30 minutes prior to payment verification";
+        `Reservation expired after ${paymentWindowMinutes} minutes prior to payment verification`;
       order.updatedAt = new Date().toISOString();
       throw new Error(
-        "Reservation expired after 30 minutes. Stock has been released and this order cannot be confirmed."
+        `Reservation expired after ${paymentWindowMinutes} minutes. Stock has been released and this order cannot be confirmed.`
       );
     }
     const now = new Date().toISOString();
@@ -2281,7 +2281,7 @@ export async function adjustInventoryAdmin(
   },
   adminId: string
 ) {
-  await maybeReleaseExpiredReservations(30);
+  await maybeReleaseExpiredReservations();
   if (await isDatabaseAvailable()) {
     const result = await prisma.$transaction(
       async (tx) => {

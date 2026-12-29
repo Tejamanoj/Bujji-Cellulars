@@ -1,3 +1,4 @@
+import { paymentWindowMinutes } from "@/lib/payment-rules";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { isDatabaseAvailable } from "@/lib/db";
@@ -6,23 +7,23 @@ import { handleApiError } from "@/lib/api-helpers";
 
 /**
  * Manual admin trigger to release reserved stock for PENDING_PAYMENT orders
- * older than `maxAgeMinutes` (default 30 minutes).
+ * older than `maxAgeMinutes` (default is the checkout window).
  */
 export async function POST(req: Request) {
   try {
     const admin = await requireAdmin();
-    let maxAgeMinutes = 30;
+    let maxAgeMinutes = paymentWindowMinutes;
     try {
       const body = (await req.json()) as { maxAgeMinutes?: number };
       if (
         typeof body.maxAgeMinutes === "number" &&
         Number.isFinite(body.maxAgeMinutes) &&
-        body.maxAgeMinutes >= 5
+        body.maxAgeMinutes >= paymentWindowMinutes
       ) {
         maxAgeMinutes = Math.floor(body.maxAgeMinutes);
       }
     } catch {
-      // Allow empty body with default 30m expiry
+      // Allow empty body with default expiry
     }
 
     if (!(await isDatabaseAvailable())) {

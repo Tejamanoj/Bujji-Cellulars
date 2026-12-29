@@ -16,6 +16,7 @@ stub("../src/lib/auth.ts", {
 stub("../src/lib/notifications/admin-notify.ts",{emitAdminNotification(){}});
 stub("../src/lib/notifications/customer.ts",{notifyCustomer(){}});
 const {codProblem,discountProblem,paymentWindowMs} = req("../src/lib/payment-rules.ts");
+assert.equal(paymentWindowMs, 10 * 60_000);
 const addr = {postalCode:"522414",city:"Dachepalli"};
 assert.equal(codProblem(25000,25000,"522414",addr),"");
 assert.equal(codProblem(25000,25000,"Other, DACHEPALLI",addr),"");
@@ -42,7 +43,8 @@ const tx = {
   order:{findUnique:()=>order,updateMany:({data})=>{Object.assign(order,data);return {count:1};},update(){}},
   productVariant:{update:({data})=>{variants+=data.stockQuantity.increment;}},
   auditLog:{create(){}},
-  payment:{update:({data})=>{submitted++; Object.assign(order.payment,data);}},
+  repairBooking:{findFirst:async()=>null},
+  payment:{findFirst:async()=>null,update:({data})=>{submitted++; Object.assign(order.payment,data);}},
 };
 const prisma = {
   user:{findFirst:({where})=>where.sessionVersion===1 ? {id:"buyer"} : null},

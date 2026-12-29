@@ -1,4 +1,5 @@
 "use client";
+import { paymentWindowMinutes } from "@/lib/payment-rules";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -257,7 +258,7 @@ export default function AdminSettingsPage() {
       const res = await fetch("/api/admin/inventory/release-expired", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ maxAgeMinutes: 30 }),
+        body: JSON.stringify({ maxAgeMinutes: paymentWindowMinutes }),
       });
       const data = (await res.json()) as {
         releasedOrders?: number;
@@ -919,7 +920,7 @@ export default function AdminSettingsPage() {
                 Inventory Reservation Cleanup
               </h2>
               <p className="text-xs text-[#64748B]">
-                Release stock reserved for unpaid orders older than 30 minutes
+                Release stock reserved for unpaid orders older than {paymentWindowMinutes} minutes
                 with no payment proof.
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-1">
