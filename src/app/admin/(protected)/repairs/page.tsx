@@ -50,6 +50,8 @@ export default function AdminRepairsPage() {
   const [expandedHistory, setExpandedHistory] = useState<Record<string, boolean>>({});
   const [message, setMessage] = useState("");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [brokenProofIds, setBrokenProofIds] = useState<Record<string, boolean>>({});
   const [showWalkIn, setShowWalkIn] = useState(false);
   const [walkIn, setWalkIn] = useState({
     customerName: "",
@@ -365,7 +367,10 @@ export default function AdminRepairsPage() {
                     <button
                       key={`${repair.id}-img-${idx}`}
                       type="button"
-                      onClick={() => setPreviewUrl(url)}
+                      onClick={() => {
+                        setPreviewError(false);
+                        setPreviewUrl(url);
+                      }}
                       aria-label={`View repair photo ${idx + 1} for ${repair.referenceNumber}`}
                       className="group relative h-20 w-20 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] transition hover:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 sm:h-24 sm:w-24"
                     >
@@ -580,13 +585,45 @@ export default function AdminRepairsPage() {
                       UTR: {repair.upiReference || "Not provided"} · Balance Due: {formatINR(repair.remainingBalance ?? repair.finalCost ?? 0)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewUrl(repair.paymentProofUrl || null)}
-                    className="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 cursor-pointer"
-                  >
-                    View Screenshot
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {brokenProofIds[repair.id] ? (
+                      <span className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700">
+                        Screenshot unavailable
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewError(false);
+                            setPreviewUrl(repair.paymentProofUrl || null);
+                          }}
+                          className="group relative h-12 w-12 overflow-hidden rounded-lg border border-blue-300 bg-white cursor-pointer"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            key={repair.paymentProofUrl}
+                            src={repair.paymentProofUrl}
+                            alt={`Payment proof for ${repair.referenceNumber}`}
+                            onError={() =>
+                              setBrokenProofIds((prev) => ({ ...prev, [repair.id]: true }))
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewError(false);
+                            setPreviewUrl(repair.paymentProofUrl || null);
+                          }}
+                          className="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 cursor-pointer"
+                        >
+                          View Screenshot
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -768,12 +805,20 @@ export default function AdminRepairsPage() {
               </div>
             </div>
             <div className="flex max-h-[75vh] items-center justify-center bg-[#F4F6FA] p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={previewUrl}
-                alt="Enlarged customer repair photo"
-                className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain"
-              />
+              {previewError ? (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-6 text-center text-xs font-medium text-red-700">
+                  Image is unavailable or could not be loaded.
+                </div>
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  key={previewUrl}
+                  src={previewUrl}
+                  alt="Enlarged customer repair photo"
+                  onError={() => setPreviewError(true)}
+                  className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain"
+                />
+              )}
             </div>
           </div>
         </div>

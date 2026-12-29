@@ -1467,6 +1467,22 @@ export async function submitOrderPaymentProof(
       return { kind: "EXPIRED" as const };
     }
 
+    const dupAssetOnOrder = await tx.payment.findFirst({
+      where: {
+        screenshotUrl,
+        id: { not: order.payment.id },
+        status: { not: PaymentStatus.REJECTED },
+      },
+      select: { id: true },
+    });
+    const dupAssetOnRepair = await tx.repairBooking.findFirst({
+      where: { paymentProofUrl: screenshotUrl },
+      select: { id: true },
+    });
+    if (dupAssetOnOrder || dupAssetOnRepair) {
+      throw new HttpError("Please upload a fresh payment screenshot for this order.", 409);
+    }
+
     if (normalizedRef) {
       const dup = await tx.payment.findFirst({
         where: {
@@ -2719,8 +2735,11 @@ export async function submitCustomerRepairPaymentProof(
   }
 
   const normalizedUtr = input.upiReference ? normalizeUpiReference(input.upiReference) : null;
-  if (input.mode === "ONLINE_UPI" && (!input.screenshotUrl || !input.screenshotUrl.startsWith("/api/uploads/asset/"))) {
-    throw new HttpError("Please upload a valid payment screenshot.", 400);
+  if (input.mode === "ONLINE_UPI") {
+    if (!input.screenshotUrl) {
+      throw new HttpError("Please upload a valid payment screenshot.", 400);
+    }
+    await requireOwnedProof(input.screenshotUrl, userId);
   }
 
   const result = await prisma.$transaction(async (tx) => {
@@ -2759,6 +2778,22 @@ export async function submitCustomerRepairPaymentProof(
         },
       });
       return mapRepairRecord(updated);
+    }
+
+    const dupProofOnRepair = await tx.repairBooking.findFirst({
+      where: {
+        paymentProofUrl: input.screenshotUrl!,
+        id: { not: repairId },
+        paymentStatus: { in: ["PENDING_VERIFICATION", "PAID"] },
+      },
+      select: { id: true },
+    });
+    const dupProofOnOrder = await tx.payment.findFirst({
+      where: { screenshotUrl: input.screenshotUrl!, status: { not: PaymentStatus.REJECTED } },
+      select: { id: true },
+    });
+    if (dupProofOnRepair || dupProofOnOrder) {
+      throw new HttpError("Please upload a fresh payment screenshot for this repair.", 409);
     }
 
     if (normalizedUtr) {

@@ -94,7 +94,30 @@ function run() {
   assert.doesNotMatch(checkoutPage, /UPI_APPS/);
   assert.doesNotMatch(checkoutPage, /tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay|bhim:\/\/upi\/pay/);
 
-  // 5. Verify SQL migration is strictly additive
+  // 5. Verify payment proof ownership, uniqueness, and admin preview error handling
+  const storeService = fs.readFileSync(
+    path.join(process.cwd(), "src/lib/data/store-service.ts"),
+    "utf8"
+  );
+  assert.match(storeService, /submitCustomerRepairPaymentProof[\s\S]*requireOwnedProof/);
+  assert.match(storeService, /dupAssetOnOrder \|\| dupAssetOnRepair/);
+  assert.match(storeService, /dupProofOnRepair \|\| dupProofOnOrder/);
+
+  const adminOrders = fs.readFileSync(
+    path.join(process.cwd(), "src/app/admin/(protected)/orders/page.tsx"),
+    "utf8"
+  );
+  assert.match(adminOrders, /key=\{previewUrl\}/);
+  assert.match(adminOrders, /Payment screenshot is unavailable/);
+
+  const adminRepairs = fs.readFileSync(
+    path.join(process.cwd(), "src/app/admin/(protected)/repairs/page.tsx"),
+    "utf8"
+  );
+  assert.match(adminRepairs, /key=\{previewUrl\}/);
+  assert.match(adminRepairs, /Image is unavailable/);
+
+  // 6. Verify SQL migration is strictly additive
   const migrationSql = fs.readFileSync(
     path.join(process.cwd(), "prisma/migrations/20261229_repair_payment_lifecycle.sql"),
     "utf8"

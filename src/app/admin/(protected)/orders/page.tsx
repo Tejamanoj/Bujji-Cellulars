@@ -67,6 +67,8 @@ export default function AdminOrdersPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [brokenThumbIds, setBrokenThumbIds] = useState<Record<string, boolean>>({});
 
   // Per-order action state
   const [rejectReasonMap, setRejectReasonMap] = useState<Record<string, string>>({});
@@ -337,21 +339,34 @@ export default function AdminOrdersPage() {
                         </div>
 
                         {p.screenshotUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewUrl(p.screenshotUrl!)}
-                            className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white cursor-pointer"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={p.screenshotUrl}
-                              alt="Payment proof"
-                              className="h-full w-full object-cover"
-                            />
-                            <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition group-hover:bg-black/40 group-hover:opacity-100">
-                              <ZoomIn className="h-4 w-4" />
+                          brokenThumbIds[p.id] ? (
+                            <span className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700">
+                              Screenshot unavailable
                             </span>
-                          </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPreviewError(false);
+                                setPreviewUrl(p.screenshotUrl!);
+                              }}
+                              className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white cursor-pointer"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                key={p.screenshotUrl}
+                                src={p.screenshotUrl}
+                                alt={`Payment proof for ${order.orderNumber}`}
+                                onError={() =>
+                                  setBrokenThumbIds((prev) => ({ ...prev, [p.id]: true }))
+                                }
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition group-hover:bg-black/40 group-hover:opacity-100">
+                                <ZoomIn className="h-4 w-4" />
+                              </span>
+                            </button>
+                          )
                         )}
                       </div>
 
@@ -589,12 +604,20 @@ export default function AdminOrdersPage() {
               </div>
             </div>
             <div className="flex max-h-[75vh] items-center justify-center bg-[#F4F6FA] p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={previewUrl}
-                alt="Payment screenshot"
-                className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain"
-              />
+              {previewError ? (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-6 text-center text-xs font-medium text-red-700">
+                  Payment screenshot is unavailable or could not be loaded.
+                </div>
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  key={previewUrl}
+                  src={previewUrl}
+                  alt="Payment screenshot"
+                  onError={() => setPreviewError(true)}
+                  className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain"
+                />
+              )}
             </div>
           </div>
         </div>
