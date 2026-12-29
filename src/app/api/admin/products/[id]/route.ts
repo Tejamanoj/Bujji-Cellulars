@@ -16,10 +16,19 @@ export async function PATCH(
     const { id } = await context.params;
     const body = (await req.json()) as {
       sellingPrice?: number;
+      originalPrice?: number | null;
       purchasePrice?: number | null;
       stockQuantity?: number;
       isActive?: boolean;
       name?: string;
+      model?: string;
+      brand?: string;
+      categorySlug?: string;
+      warrantyInfo?: string;
+      description?: string;
+      specifications?: Record<string, string>;
+      imageUrl?: string;
+      extraImages?: string[];
     };
 
     if (await isDatabaseAvailable()) {
@@ -38,11 +47,52 @@ export async function PATCH(
             });
           }
         }
+
+        let brandId: string | undefined;
+        if (typeof body.brand === "string" && body.brand.trim()) {
+          const brandName = body.brand.trim();
+          const brandSlug = brandName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          const b = await tx.brand.upsert({
+            where: { slug: brandSlug },
+            update: {},
+            create: { name: brandName, slug: brandSlug },
+            select: { id: true },
+          });
+          brandId = b.id;
+        }
+
+        let categoryId: string | undefined;
+        if (typeof body.categorySlug === "string" && body.categorySlug.trim()) {
+          const cat = await tx.category.findUnique({
+            where: { slug: body.categorySlug.trim() },
+            select: { id: true },
+          });
+          if (cat) categoryId = cat.id;
+        }
+
+        if (typeof body.imageUrl === "string" && body.imageUrl.trim()) {
+          const allUrls = Array.from(
+            new Set([body.imageUrl.trim(), ...(body.extraImages || []).map((u) => u.trim()).filter(Boolean)])
+          ).slice(0, 12);
+          await tx.productImage.deleteMany({ where: { productId: id } });
+          await tx.productImage.createMany({
+            data: allUrls.map((url, idx) => ({
+              productId: id,
+              url,
+              altText: body.name?.trim() || "Product image",
+              sortOrder: idx,
+            })),
+          });
+        }
+
         return tx.product.update({
           where: { id },
           data: {
             ...(typeof body.sellingPrice === "number" && body.sellingPrice > 0
               ? { sellingPrice: body.sellingPrice }
+              : {}),
+            ...(body.originalPrice === null || (typeof body.originalPrice === "number" && body.originalPrice > 0)
+              ? { originalPrice: body.originalPrice }
               : {}),
             ...(typeof body.purchasePrice === "number" && body.purchasePrice >= 0
               ? { purchasePrice: body.purchasePrice }
@@ -55,6 +105,18 @@ export async function PATCH(
             ...(typeof body.name === "string" && body.name.trim()
               ? { name: body.name.trim() }
               : {}),
+            ...(typeof body.model === "string" && body.model.trim()
+              ? { model: body.model.trim() }
+              : {}),
+            ...(typeof body.warrantyInfo === "string" && body.warrantyInfo.trim()
+              ? { warrantyInfo: body.warrantyInfo.trim() }
+              : {}),
+            ...(typeof body.description === "string" && body.description.trim()
+              ? { description: body.description.trim() }
+              : {}),
+            ...(body.specifications ? { specifications: body.specifications } : {}),
+            ...(brandId ? { brandId } : {}),
+            ...(categoryId ? { categoryId } : {}),
           },
           select: {
             id: true,

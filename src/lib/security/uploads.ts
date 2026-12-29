@@ -1,5 +1,7 @@
 import crypto from "crypto";
+import dns from "dns/promises";
 import fs from "fs/promises";
+import net from "net";
 import path from "path";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -181,4 +183,86 @@ export async function validateAndStoreImage(
     size: file.size,
     ext,
   };
+}
+
+function isBlockedIpAddress(ip: string): boolean {
+  const clean = ip.replace(/^::ffff:/i, "");
+  if (net.isIPv4(clean)) {
+    const parts = clean.split(".").map(Number);
+    if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
+    if (parts[0] === 169 && parts[1] === 254) return true;
+    if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    return false;
+  }
+  if (net.isIPv6(clean)) {
+    const low = clean.toLowerCase();
+    return low === "::1" || low.startsWith("fc") || low.startsWith("fd") || low.startsWith("fe80:");
+  }
+  return true;
+}
+
+export async function assertSafeRemoteImageUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error("Invalid image URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Only HTTPS image URLs are allowed.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".local")) {
+    throw new Error("Blocked remote image host.");
+  }
+  if (net.isIP(host) && isBlockedIpAddress(host)) {
+    throw new Error("Blocked internal IP address.");
+  }
+  const resolved = await dns.lookup(host, { all: true }).catch(() => []);
+  if (resolved.length === 0 || resolved.some((r) => isBlockedIpAddress(r.address))) {
+    throw new Error("Unable to verify safe public host for image URL.");
+  }
+  return parsed;
+}
+
+/**
+ * Downloads a verified remote product image server-side (SSRF-protected)
+ * and persists it into public Cloudinary product storage.
+ */
+export async function storeRemoteProductImage(
+  rawUrl: string
+): Promise<{ url: string; size: number; ext: string }> {
+  const safeUrl = await assertSafeRemoteImageUrl(rawUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9_000);
+  let res: Response;
+  try {
+    res = await fetch(safeUrl.toString(), {
+      signal: controller.signal,
+      redirect: "follow",
+      headers: { "User-Agent": "BujjiCellularsCatalogBot/1.0" },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    throw new Error(`Could not fetch remote image (HTTP ${res.status}).`);
+  }
+  const contentLength = Number(res.headers.get("content-length") || "0");
+  if (contentLength > MAX_FILE_BYTES) {
+    throw new Error("Remote image exceeds maximum 5 MB size.");
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.length === 0 || buffer.length > MAX_FILE_BYTES) {
+    throw new Error("Remote image is empty or exceeds 5 MB.");
+  }
+  const ext = detectImageExtension(buffer);
+  if (!ext) {
+    throw new Error("Remote file is not a valid JPG, PNG, or WEBP image.");
+  }
+  const fakeFile = new File([buffer], `product.${ext}`, {
+    type: `image/${ext === "jpg" ? "jpeg" : ext}`,
+  });
+  return validateAndStoreImage(fakeFile, "products");
 }

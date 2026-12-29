@@ -64,7 +64,7 @@ export default function AdminDashboardPage() {
     {
       label: "Add Product",
       sub: "Photo, price & stock",
-      href: "/admin/products",
+      href: "/admin/products/new",
       icon: Plus,
       primary: false,
     },
