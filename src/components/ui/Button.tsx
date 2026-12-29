@@ -7,7 +7,7 @@ type Size = "sm" | "md" | "lg";
 
 const variantStyles: Record<Variant, string> = {
   primary:
-    "bg-[#2563EB] text-white hover:bg-[#1D4ED8] shadow-xs shadow-[#2563EB]/20",
+    "bg-[#092779] text-white hover:bg-[#1245cc] shadow-sm",
   secondary:
     "bg-[#F4F6FA] text-[#111827] hover:bg-[#E5E7EB]/80 border border-[#E5E7EB]",
   outline:
@@ -22,7 +22,7 @@ const sizeStyles: Record<Size, string> = {
 };
 
 const baseStyles =
-  "inline-flex items-center justify-center gap-2 font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none cursor-pointer";
+  "inline-flex items-center justify-center gap-2 font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none cursor-pointer";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;

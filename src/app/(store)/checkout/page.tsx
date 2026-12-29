@@ -531,7 +531,7 @@ export default function CheckoutPage() {
     const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
 
     return (
-      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8 space-y-6">
+      <div className="bb-upi mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 space-y-6">
         <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 sm:p-8 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
             <div>
@@ -542,7 +542,7 @@ export default function CheckoutPage() {
                 Submit proof within 30 minutes, by {new Date(deadline).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST.
               </p>
               <h1 className="mt-1 text-2xl font-bold text-[#111827]">
-                Complete UPI Payment
+                Pay via UPI
               </h1>
             </div>
             <div className="text-right">
@@ -554,7 +554,7 @@ export default function CheckoutPage() {
           </div>
 
           {/* Dynamic QR Code, UPI ID & Exact Amount */}
-          <div className="flex flex-col items-center gap-5 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-5 sm:flex-row">
+          <div className="bb-qr">
             {qrDataUrl ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
@@ -630,7 +630,7 @@ export default function CheckoutPage() {
           </div>
 
           {/* Mandatory Screenshot Upload Form */}
-          <form onSubmit={handleSubmitProof} className="space-y-4 border-t border-[#E5E7EB] pt-5">
+          <form onSubmit={handleSubmitProof} className="bb-proof space-y-4">
             <div className="rounded-xl border border-[#2563EB]/25 bg-[#EFF6FF] p-3.5 text-xs text-[#111827]">
               <strong>Notice:</strong> Please upload your successful payment
               screenshot. Your order will be confirmed after payment verification.
@@ -780,10 +780,10 @@ export default function CheckoutPage() {
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-8">
         <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
-          Secure Checkout
+          Checkout
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-[#111827]">
-          Delivery &amp; Payment
+          Confirm your order
         </h1>
       </div>
 
@@ -792,11 +792,11 @@ export default function CheckoutPage() {
         className="grid grid-cols-1 gap-8 lg:grid-cols-12"
       >
         {/* Left: Form */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="bb-steps lg:col-span-7 space-y-6">
           {/* Customer Details */}
-          <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+          <div className="bb-step space-y-4">
             <h2 className="text-base font-bold text-[#111827]">
-              1. Customer Information
+              Your details
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="min-w-0"><input {...fields.props("fullName")}
@@ -827,9 +827,9 @@ export default function CheckoutPage() {
           </div>
 
           {/* Fulfillment */}
-          <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+          <div className="bb-step space-y-4">
             <h2 className="text-base font-bold text-[#111827]">
-              2. Fulfillment Option
+              Delivery method
             </h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
@@ -941,9 +941,9 @@ export default function CheckoutPage() {
           </div>
 
           {/* Payment Method Selection */}
-          <div className="rounded-3xl border border-[#E5E7EB] bg-white p-6 space-y-4">
+          <div className="bb-step space-y-4">
             <h2 className="text-base font-bold text-[#111827]">
-              3. Payment Method
+              Payment method
             </h2>
             <div className="space-y-3">
               {upiEnabled && (
@@ -959,7 +959,7 @@ export default function CheckoutPage() {
                   <QrCode className="mt-0.5 h-5 w-5 shrink-0 text-[#2563EB]" />
                   <div>
                     <p className="text-sm font-semibold text-[#111827]">
-                      UPI Payment (GPay, PhonePe, Paytm, BHIM, QR)
+                      Pay via UPI
                     </p>
                     <p className="text-xs text-[#64748B]">
                       Pay directly via any UPI app or QR code, then upload your
@@ -1008,7 +1008,7 @@ export default function CheckoutPage() {
 
         {/* Right: Order Summary */}
         <div className="lg:col-span-5">
-          <div className="sticky top-24 rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-6 space-y-4">
+          <div className="bc-summary lg:sticky lg:top-24 rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-6 space-y-4">
             <h2 className="text-base font-bold text-[#111827]">
               Order Summary ({items.length})
             </h2>

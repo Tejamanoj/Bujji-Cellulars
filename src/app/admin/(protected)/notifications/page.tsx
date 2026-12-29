@@ -92,14 +92,14 @@ export default function AdminNotificationsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="bb-admin bb-notifications space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
             Alerts &amp; Activity
           </p>
           <h1 className="mt-1 text-2xl font-bold text-[#111827] sm:text-3xl">
-            Notification History
+            Notifications
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -115,9 +115,11 @@ export default function AdminNotificationsPage() {
       </div>
 
       <div className="flex flex-wrap gap-2">
+        <span className="bb-count">{items.filter(item => !item.isRead).length} unread</span>
         {CATEGORIES.map((c) => (
           <button
             key={c.id}
+            aria-pressed={category === c.id}
             type="button"
             onClick={() => setCategory(c.id)}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${

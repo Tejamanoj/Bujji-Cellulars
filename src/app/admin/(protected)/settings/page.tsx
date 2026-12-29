@@ -291,12 +291,12 @@ export default function AdminSettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
+    <div className="bb-admin bb-settings mx-auto max-w-5xl space-y-5">
+      <h1 className="text-2xl font-bold text-slate-900">{superAdmin ? "Super admin" : "Store settings"}</h1>
       <div className="grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)]">
         <nav
           aria-label="Settings sections"
-          className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-200 bg-white p-2 lg:sticky lg:top-20 lg:grid-cols-1"
+          className="grid grid-cols-3 gap-1 rounded-2xl border border-blue-100 bg-white p-2 shadow-sm lg:sticky lg:top-20 lg:grid-cols-1"
         >
           {sections.map(([label, Icon]) => {
             if (!superAdmin && (label === "Staff" || label === "Backups"))
@@ -308,7 +308,7 @@ export default function AdminSettingsPage() {
                 disabled={savingSettings}
                 aria-pressed={section === label}
                 onClick={() => selectSection(label)}
-                className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:text-sm lg:flex-row lg:justify-start lg:gap-3 lg:px-3 ${section === label ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-blue-50"}`}
+                className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-xs font-semibold sm:text-sm lg:flex-row lg:justify-start lg:gap-3 lg:px-3 ${section === label ? "bg-[#092779] text-white" : "text-slate-600 hover:bg-blue-50"}`}
               >
                 <Icon size={17} aria-hidden="true" />
                 {label}
@@ -317,6 +317,7 @@ export default function AdminSettingsPage() {
           })}
         </nav>
         <section aria-label={section} className="min-w-0 space-y-4">
+          <div className="bb-section-label">Settings / {section}</div>
           {superAdmin && section === "Staff" && <Staff />}
           {superAdmin && section === "Backups" && <Backups />}
           {(section === "Alerts" || section === "Sessions") && (

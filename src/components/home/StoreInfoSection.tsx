@@ -16,7 +16,7 @@ export async function StoreInfoSection() {
   const settings = await loadPublicStoreInfoSettings();
 
   return (
-    <section className="bg-white py-16 sm:py-20">
+    <section className="bg-white py-8 sm:py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <ScrollReveal className="rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-8 sm:p-10">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">

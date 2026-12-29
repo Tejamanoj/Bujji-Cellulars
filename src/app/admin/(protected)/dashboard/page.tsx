@@ -121,50 +121,14 @@ export default function AdminDashboardPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="bb-admin bb-dashboard space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-[#111827] sm:text-3xl">
-          Shop Home
+        <h1 className="text-2xl font-bold text-[#071d54] sm:text-3xl">
+          Dashboard
         </h1>
         <p className="mt-1 text-sm text-[#64748B]">
-          Tap any button below to manage your daily shop work.
+          Sales, collections and daily tasks
         </p>
-      </div>
-
-      {/* 8 Big Touch-Friendly Action Cards */}
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-        {cards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Link
-              key={card.label}
-              href={card.href}
-              className={`flex min-h-28 flex-col justify-between rounded-2xl border p-4 transition active:scale-[0.98] ${
-                card.primary
-                  ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm"
-                  : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#2563EB]/50"
-              }`}
-            >
-              <div
-                className={`flex h-11 w-11 items-center justify-center rounded-xl ${
-                  card.primary ? "bg-white/20 text-white" : "bg-[#EFF6FF] text-[#2563EB]"
-                }`}
-              >
-                <Icon className="h-5 w-5" />
-              </div>
-              <div className="mt-3">
-                <p className="text-base font-bold leading-tight">{card.label}</p>
-                <p
-                  className={`mt-0.5 text-xs ${
-                    card.primary ? "text-white/85" : "text-[#64748B]"
-                  }`}
-                >
-                  {card.sub}
-                </p>
-              </div>
-            </Link>
-          );
-        })}
       </div>
 
       {/* Today's Shop Summary */}
@@ -233,6 +197,17 @@ export default function AdminDashboardPage() {
         </div>
 
         )}
+        {summary && (
+          <div className="bb-bars">
+            {([["Online", summary.onlineSales], ["In store", summary.shopSales], ["Repairs", summary.repairCollections]] as const).map(([label, amount]) => (
+              <div key={label}>
+                <span>{label}</span>
+                <div aria-hidden="true"><i style={{ width: Math.max(0, amount) / Math.max(1, summary.onlineSales, summary.shopSales, summary.repairCollections) * 100 + "%" }} /></div>
+                <strong>{formatINR(amount)}</strong>
+              </div>
+            ))}
+          </div>
+        )}
         {summary && summary.estimatedGrossProfit !== null && (
           <p className="text-xs text-[#64748B]">
             Estimated gross profit (items with buying price set):{" "}
@@ -242,6 +217,43 @@ export default function AdminDashboardPage() {
           </p>
         )}
       </div>
+      <h2 className="text-lg font-bold">Quick actions</h2>
+      {/* 8 Big Touch-Friendly Action Cards */}
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+        {cards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <Link
+              key={card.label}
+              href={card.href}
+              className={`flex min-h-24 flex-col justify-between rounded-2xl border p-4 transition active:scale-[0.98] ${
+                card.primary
+                  ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm"
+                  : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#2563EB]/50"
+              }`}
+            >
+              <div
+                className={`flex h-11 w-11 items-center justify-center rounded-xl ${
+                  card.primary ? "bg-white/20 text-white" : "bg-[#EFF6FF] text-[#2563EB]"
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+              </div>
+              <div className="mt-3">
+                <p className="text-base font-bold leading-tight">{card.label}</p>
+                <p
+                  className={`mt-0.5 text-xs ${
+                    card.primary ? "text-white/85" : "text-[#64748B]"
+                  }`}
+                >
+                  {card.sub}
+                </p>
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+
     </div>
   );
 }

@@ -73,3 +73,36 @@ body:has(main :is(.screen, .pending)) [data-install-prompt] {
   padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
 }
 .staff .panel { padding-block: 20px; }
+@media (min-width: 1024px) {
+  .screen {
+    padding: 1.75rem;
+    gap: 2rem;
+    background: #f3f7ff;
+    grid-template-columns: minmax(0,1.1fr) minmax(26rem,1fr);
+  }
+  .screen .brand { border-radius: 1.75rem; }
+  .screen .panel {
+    width:min(100%,31rem);
+    padding:clamp(1.5rem,3vw,3rem);
+    background:white;
+    border:1px solid #d9e5fa;
+    border-radius:1.5rem;
+    box-shadow:0 12px 42px #112b620a;
+  }
+}
+@media (max-width: 819px) {
+  .screen .panel { padding-bottom:1rem; }
+  .heading h1 { color:#081f60; }
+}
+
+@media (min-width: 820px) and (orientation: landscape), (min-width: 1024px) {
+  .staff .brand {
+    background: linear-gradient(transparent 36%, #021644ed), url("/bc-repair.webp") center 24% / cover;
+    color: white;
+    justify-content: end;
+    align-items: start;
+    padding: 8%;
+  }
+  .staff .brand .logo { display: none; }
+  .staff .brand .wordmark, .staff .brand .wordmark span { color: white; }
+}

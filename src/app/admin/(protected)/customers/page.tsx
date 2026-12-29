@@ -1,11 +1,14 @@
 "use client";
 
+import { useState } from "react";
+
 import { AdminLoadError } from "@/components/admin/AdminLoadError";
 import { useAdminState } from "@/components/admin/useAdminState";
 import { formatINR } from "@/lib/utilities/cn";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminCustomersPage() {
+  const [searchText, setSearchText] = useState("");
   const { data, loading, refresh, error: loadError } = useAdminState("customers");
 
   if (!loading && loadError) {
@@ -15,8 +18,12 @@ export default function AdminCustomersPage() {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }
 
+  const visibleRows = data.customers.filter(row =>
+    [row.name, row.email, row.phone].join(" ").toLowerCase().includes(searchText.trim().toLowerCase())
+  );
+
   return (
-    <div className="space-y-8">
+    <div className="bb-admin bb-customers space-y-8">
       <div>
         <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
           Customer Directory
@@ -26,6 +33,11 @@ export default function AdminCustomersPage() {
         </h1>
       </div>
 
+      <div className="bb-directory">
+        <input type="search" aria-label="Search by name, email or phone" placeholder="Search by name, email or phone"
+          value={searchText} onChange={event => setSearchText(event.target.value)} />
+        <span role="status">{visibleRows.length} of {data.customers.length} results</span>
+      </div>
       <div className="overflow-x-auto rounded-2xl border border-[#E5E7EB] bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-[#E5E7EB] bg-[#F4F6FA] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
@@ -39,7 +51,7 @@ export default function AdminCustomersPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E5E7EB]">
-            {data.customers.map((c) => (
+            {visibleRows.map((c) => (
               <tr key={c.id}>
                 <td className="px-5 py-3.5">
                   <p className="font-semibold text-[#111827]">{c.name}</p>

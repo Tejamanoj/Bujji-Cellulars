@@ -142,7 +142,7 @@ export default function CustomerAlerts() {
     </button>
     <dialog ref={dialog} aria-label="Customer notifications"
       onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}
-      className="fixed inset-0 m-auto max-h-[80dvh] w-[min(92vw,420px)] overflow-auto rounded-2xl bg-white p-0 text-left text-sm text-slate-900 shadow-xl backdrop:bg-slate-900/35">
+      className="fixed inset-0 m-auto max-h-[80dvh] w-[min(92vw,420px)] overflow-auto rounded-2xl border border-blue-100 bg-white p-0 text-left text-sm text-slate-900 shadow-xl backdrop:bg-slate-900/35">
       <div className="p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold">{welcome ? "Stay updated with Bujji Cellulars" : "Notifications"}</h2>
@@ -151,7 +151,7 @@ export default function CustomerAlerts() {
       {data && <>
         <p className="my-3 text-slate-600">Get order, payment and repair updates on this device. You can change this anytime.</p>
         <button type="button" disabled={busy} onClick={() => act(data.enabled ? "off" : "on")}
-          className="w-full rounded-xl bg-blue-600 py-3 font-semibold text-white disabled:opacity-60">
+          className="w-full rounded-xl bg-[#092779] py-3 font-semibold text-white disabled:opacity-60">
           {busy ? "Please wait…" : data.enabled ? "Turn off device alerts" : "Enable notifications"}
         </button>
         {welcome && <button type="button" className="mt-1 w-full py-3" onClick={() => dialog.current?.close()}>Maybe later</button>}

@@ -40,13 +40,13 @@ export async function Footer() {
   const cleanPhoneHref = `tel:${settings.storePhone.replace(/[^\d+]/g, "")}`;
 
   return (
-    <footer id="store-contact" className="border-t border-[#E5E7EB] bg-[#F4F6FA]">
+    <footer id="store-contact" className="bg-[#04194e] text-white">
       <div className="mx-auto max-w-7xl px-4 pb-28 pt-12 sm:px-6 lg:px-8 lg:py-14">
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-4">
           {/* Brand Column */}
           <div className="space-y-4">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <div className="relative h-10 w-10 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-xs">
+              <div className="relative h-10 w-10 overflow-hidden rounded-xl border border-white/20 bg-white shadow-xs">
                 <Image
                   src="/images/bujji-logo.jpg"
                   alt="Bujji Cellulars Logo"
@@ -55,11 +55,11 @@ export async function Footer() {
                   className="object-contain p-0.5"
                 />
               </div>
-              <span className="text-lg font-bold tracking-tight text-[#111827]">
-                Bujji <span className="text-[#2563EB]">Cellulars</span>
+              <span className="text-lg font-bold tracking-tight text-white">
+                Bujji <span className="text-blue-200">Cellulars</span>
               </span>
             </Link>
-            <p className="text-sm leading-relaxed text-[#64748B]">
+            <p className="text-sm leading-relaxed text-blue-100">
               Your trusted retail &amp; digital destination for genuine smartphones,
               accessories, expert device repairs, and home electronics.
             </p>
@@ -70,7 +70,7 @@ export async function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Instagram"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-white/10 text-blue-100 transition-colors hover:border-[#2563EB] hover:text-blue-200"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
                     <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
@@ -85,7 +85,7 @@ export async function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Facebook"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-white/10 text-blue-100 transition-colors hover:border-[#2563EB] hover:text-blue-200"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
                     <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
@@ -98,7 +98,7 @@ export async function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="YouTube"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-white/10 text-blue-100 transition-colors hover:border-[#2563EB] hover:text-blue-200"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
                     <path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17" />
@@ -111,7 +111,7 @@ export async function Footer() {
 
           {/* Shop Links */}
           <div>
-            <h3 className="mb-4 text-sm font-semibold text-[#111827]">
+            <h3 className="mb-4 text-sm font-semibold text-white">
               Shop Categories
             </h3>
             <ul className="space-y-2.5">
@@ -119,7 +119,7 @@ export async function Footer() {
                 <li key={link.href}>
                   <Link
                     href={link.href}
-                    className="text-sm text-[#64748B] transition-colors hover:text-[#2563EB]"
+                    className="text-sm text-blue-100 transition-colors hover:text-blue-200"
                   >
                     {link.label}
                   </Link>
@@ -130,7 +130,7 @@ export async function Footer() {
 
           {/* Services & Account */}
           <div>
-            <h3 className="mb-4 text-sm font-semibold text-[#111827]">
+            <h3 className="mb-4 text-sm font-semibold text-white">
               Services &amp; Support
             </h3>
             <ul className="space-y-2.5">
@@ -138,7 +138,7 @@ export async function Footer() {
                 <li key={link.href}>
                   <Link
                     href={link.href}
-                    className="text-sm text-[#64748B] transition-colors hover:text-[#2563EB]"
+                    className="text-sm text-blue-100 transition-colors hover:text-blue-200"
                   >
                     {link.label}
                   </Link>
@@ -149,20 +149,20 @@ export async function Footer() {
 
           {/* Contact Details */}
           <div>
-            <h3 className="mb-4 text-sm font-semibold text-[#111827]">
+            <h3 className="mb-4 text-sm font-semibold text-white">
               Visit &amp; Contact
             </h3>
-            <ul className="space-y-3 text-sm text-[#64748B]">
+            <ul className="space-y-3 text-sm text-blue-100">
               {settings.storeAddress && <li className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0" />{settings.storeAddress}
               </li>}
               {settings.storePhone && <li className="flex items-center gap-2.5">
                 <Phone className="h-4 w-4 shrink-0" />
-                <a href={cleanPhoneHref} className="hover:text-[#111827]">{settings.storePhone}</a>
+                <a href={cleanPhoneHref} className="hover:text-white">{settings.storePhone}</a>
               </li>}
-              {settings.storeEmail && <li className="flex items-center gap-2.5">
+              {settings.storeEmail && <li className="flex items-center gap-2.5 break-all">
                 <Mail className="h-4 w-4 shrink-0" />
-                <a href={`mailto:${settings.storeEmail}`} className="hover:text-[#111827]">{settings.storeEmail}</a>
+                <a href={`mailto:${settings.storeEmail}`} className="hover:text-white">{settings.storeEmail}</a>
               </li>}
               {!settings.storeAddress && !settings.storePhone && !settings.storeEmail &&
                 <li>Contact details coming soon.</li>}
@@ -170,7 +170,7 @@ export async function Footer() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-[#E5E7EB] pt-6 text-xs text-[#64748B] sm:flex-row">
+        <div className="mt-8 flex flex-col items-center justify-between gap-4 border-t border-white/20 pt-6 text-xs text-blue-100 sm:flex-row">
           <p>&copy; 2026 Bujji Cellulars. All rights reserved.</p>
           <p>Mobile sales &amp; repairs</p>
         </div>

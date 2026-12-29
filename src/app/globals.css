@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./blue-pages.css";
 
 :root {
   --bg-primary: #ffffff;
@@ -177,4 +178,127 @@ body {
   .bc-splash-overlay { animation-duration: 360ms; }
   .bc-splash-logo, .bc-splash-text { animation-duration: 280ms; }
   .bc-splash-glow { display: none; }
+}
+
+/* Bujji Cellulars storefront and management portal */
+:is(.bc-store,.bc-staff) {
+  --ink: #071d54;
+  --line: #dbe5f7;
+  --action: #1444cb;
+}
+:is(.bc-store,.bc-staff) :focus-visible {
+  outline: 3px solid #689cff;
+  outline-offset: 3px;
+}
+.bc-top { border-color: var(--line); box-shadow: 0 3px 14px #04257108; }
+.bc-top nav a { color: var(--ink); font-weight: 600; }
+.bc-top nav a:hover { color: var(--action); background: #edf4ff; }
+.bc-store nav[aria-label="Mobile Navigation"] {
+  box-shadow: 0 -5px 20px #0c2d6b0a;
+  border-color: var(--line);
+}
+.bc-store nav[aria-label="Mobile Navigation"] [aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: -8px 25% auto;
+  height: 3px;
+  background: var(--action);
+  border-radius: 0 0 5px 5px;
+}
+.bc-departments {
+  display: flex;
+  max-width: 80rem;
+  margin: auto;
+  padding: 1rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: #ccdbf8 transparent;
+}
+.bc-departments a {
+  display: flex;
+  flex: 1 0 10rem;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  padding-inline: 1rem;
+  color: var(--ink);
+  font-weight: 650;
+  font-size: .95rem;
+  scroll-snap-align: start;
+}
+.bc-departments a + a { border-left: 1px solid var(--line); }
+.bc-departments img { width: 3.6rem; height: 3.6rem; object-fit: contain; }
+.bc-departments svg { color: var(--action); flex-shrink: 0; }
+.bc-departments small { display: block; color: #516687; font-weight: 450; }
+.bc-departments a:hover { color: var(--action); }
+.bc-store main :is(h1,h2,h3):where(.font-bold,.font-semibold),
+.bc-workspace :is(h1,h2,h3):where(.font-bold,.font-semibold) {
+  letter-spacing: -.035em;
+}
+:is(.bc-store main,.bc-workspace) :is(h1,h2,h3)[class*="text-[#111827]"],
+.bc-item h3 { color: var(--ink); }
+.bc-item { border-color: var(--line); min-width: 0; box-shadow: 0 4px 16px #08225d06; }
+.bc-item:hover { border-color: #acbef3; box-shadow: 0 8px 28px #092b7712; }
+.bc-catalog,.bc-account > :first-child {
+  background: linear-gradient(115deg,#edf4ff,#fafcff);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(16px,2vw,30px);
+}
+.bc-gallery { background: linear-gradient(135deg,#f1f6ff,white); border-color: var(--line); }
+.bc-service {
+  padding: clamp(1.25rem,4vw,4rem);
+  border-radius: 1.25rem;
+  background: linear-gradient(90deg,#072984 0%,#06236a 46%,transparent 81%),
+    url('/bc-repair.webp') right 32% / 55% auto no-repeat, #06236a;
+  color: white;
+}
+.bc-store .bc-service :is(h1,p) { color: white; max-width: 52%; }
+.bc-service p { line-height: 1.6; }
+.bc-summary,.bc-cart-summary > div:first-child {
+  background: linear-gradient(160deg,#f1f6ff,#fff);
+  border: 1px solid #cadbfa;
+  border-top: 4px solid var(--action);
+  box-shadow: 0 10px 28px #0d317508;
+}
+:is(.bc-store main,.bc-workspace) :is(input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=password],select,textarea):focus {
+  border-color: var(--action);
+  outline: 2px solid #bfd4ff;
+  outline-offset: 1px;
+}
+.bc-rail { background: #051c53; border-color: #12336c; }
+.bc-rail > div:first-child { background: white; }
+.bc-rail nav a,.bc-rail > div:last-child a { color: #dfebff; min-height: 44px; }
+.bc-rail nav a:hover,.bc-rail > div:last-child a:hover { color: white; background: #163879; }
+.bc-rail nav [aria-current=page] { color: white; background: #164fd2; }
+.bc-rail > div:last-child { border-color: #2c4476; }
+.bc-rail > div:last-child button { color: #ffd3d9; }
+.bc-rail > div:last-child button:hover { background: #772843; }
+.bc-workspace { color: var(--ink); }
+.bc-workspace :is(.rounded-2xl,.rounded-3xl).bg-white.border {
+  border-color: var(--line);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px #001d5006;
+}
+.bc-workspace table thead th {
+  background: #eaf1ff;
+  color: #213d78;
+  font-weight: 650;
+}
+.bc-workspace tbody tr:hover { background-color: #f5f9ff; }
+@media(min-width:1024px) {
+  .bc-rail { position: sticky; top: 0; height: 100dvh; }
+  .bc-rail nav { overflow-y: auto; }
+}
+@media(max-width:767px) {
+  .bc-departments { padding: .75rem .25rem; }
+  .bc-departments a { flex: 1 0 5.5rem; padding: 0 .4rem; flex-direction: column; text-align: center; font-size: .78rem; gap: .35rem; }
+  .bc-departments img { width: 2.7rem; height: 2.7rem; }
+  .bc-departments small { font-size: .68rem; }
+  .bc-service { background-size: cover, cover; background-position: center, center 29%; background-image: linear-gradient(90deg,#051f60fa,#061d59bf 60%,#03174840),url('/bc-repair.webp'); }
+  .bc-store .bc-service :is(h1,p) { max-width: 78%; }
+  .bc-store main :is(input,select,textarea):not([type=radio],[type=checkbox],[type=file]) { font-size: 16px; }
+  .bc-top > div { padding-inline: .55rem; gap: .25rem; }
+  .bc-top > div > div:last-child { gap: .25rem; }
 }

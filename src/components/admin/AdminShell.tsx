@@ -65,9 +65,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F6FA] flex flex-col lg:flex-row">
+    <div className="bc-staff min-h-screen bg-[#f4f8ff] flex flex-col lg:flex-row">
       {/* Sidebar */}
-      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#E5E7EB] bg-white flex flex-col">
+      <aside className="bc-rail w-full lg:w-60 shrink-0 border-b lg:border-b-0 lg:border-r border-[#E5E7EB] bg-white flex flex-col">
         <div className="flex h-16 items-center justify-between gap-2.5 border-b border-[#E5E7EB] px-5">
           <div className="flex items-center gap-2.5">
             <div className="relative h-9 w-9 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
@@ -97,6 +97,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 onPointerEnter={() => { if (!active) router.prefetch(item.href); }}
                 onFocus={() => { if (!active) router.prefetch(item.href); }}
                 className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
@@ -133,10 +134,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="hidden lg:flex h-16 items-center justify-end border-b border-[#E5E7EB] bg-white px-8">
+        <div className="hidden lg:flex h-16 items-center justify-between border-b border-[#E5E7EB] bg-white px-8">
+          <span className="font-semibold text-[#091f5e]">Bujji Cellulars</span>
           <AdminNotificationBell />
         </div>
-        <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">{children}</div>
+        <div className="bc-workspace flex-1 min-w-0 p-4 sm:p-6 lg:p-8">{children}</div>
       </div>
       <AdminSessionGuard />
     </div>

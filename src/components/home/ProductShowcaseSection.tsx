@@ -27,12 +27,12 @@ export function ProductShowcaseSection({
     <section
       className={
         surface === "muted"
-          ? "bg-[#F4F6FA] py-16 sm:py-20"
-          : "bg-white py-16 sm:py-20"
+          ? "bg-[#F4F6FA] py-8 sm:py-12"
+          : "bg-white py-8 sm:py-12"
       }
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <ScrollReveal className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <ScrollReveal className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
               {eyebrow}
@@ -44,14 +44,14 @@ export function ProductShowcaseSection({
           </div>
           <Link
             href={viewAllHref}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+            className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-[#2563EB] hover:text-[#1D4ED8]"
           >
             {viewAllLabel}
             <ArrowRight className="h-4 w-4" />
           </Link>
         </ScrollReveal>
 
-        <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
           {products.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}

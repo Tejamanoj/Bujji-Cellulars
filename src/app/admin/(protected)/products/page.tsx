@@ -143,7 +143,7 @@ export default function AdminProductsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="bb-admin bb-products space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#111827] sm:text-3xl">
@@ -239,6 +239,12 @@ export default function AdminProductsPage() {
       </div>
 
       {/* Product Cards */}
+      <div className="bb-totals">
+        <span>Results <strong>{filteredProducts.length}</strong></span>
+        <span>Published <strong>{filteredProducts.filter(product => product.isActive).length}</strong></span>
+        <span>Hidden <strong>{filteredProducts.filter(product => !product.isActive).length}</strong></span>
+      </div>
+      {!filteredProducts.length && <p role="status">No products match this selection.</p>}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {filteredProducts.map((p) => (
           <div

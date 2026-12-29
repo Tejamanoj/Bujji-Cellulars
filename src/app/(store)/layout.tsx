@@ -7,7 +7,7 @@ import { SplashScreen } from "@/components/pwa/SplashScreen";
 
 export default function StoreLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-white overflow-x-clip">
+    <div className="bc-store flex min-h-screen flex-col bg-white overflow-x-clip">
       <SplashScreen />
       <ShopIntent />
       <Navbar />

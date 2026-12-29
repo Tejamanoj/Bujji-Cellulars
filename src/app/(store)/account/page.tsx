@@ -331,7 +331,7 @@ export default function AccountPage() {
             <h1 className="text-3xl font-bold tracking-tight text-slate-950">
               {authTab === "login" ? "Welcome back" : "Create account"}
             </h1>
-            <p className="mt-1 text-sm text-slate-600">Track orders and repairs.</p>
+            <p className="mt-1 text-sm text-slate-600">Manage your orders, repairs and saved addresses.</p>
           </div>
           <div className="relative mt-4 grid grid-cols-2 border-b border-slate-200">
             {(["login","register"] as const).map(tab => (
@@ -474,7 +474,7 @@ export default function AccountPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="bc-account mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-6 sm:flex-row sm:items-center sm:p-8">
         <div>
@@ -483,7 +483,7 @@ export default function AccountPage() {
             <span className="text-xs text-[#64748B]">{user.email}</span>
           </div>
           <h1 className="mt-2 text-2xl font-bold text-[#111827] sm:text-3xl">
-            Hello, {user.name}
+            {user.name}
           </h1>
           {user.phone && (
             <p className="mt-0.5 text-sm text-[#64748B]">{user.phone}</p>
@@ -504,33 +504,19 @@ export default function AccountPage() {
         </div>
       </div>
 
-      {user.role === "CUSTOMER" && <AddressBook key={user.id} name={user.name} phone={user.phone} />}
-
-      {/* Tabs */}
-      <div className="mt-8 flex gap-2 border-b border-[#E5E7EB] pb-3">
-        {[
-          { id: "orders", label: `Orders (${orders.length})`, icon: Package },
-          { id: "repairs", label: `Repairs (${repairs.length})`, icon: Wrench },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                activeTab === tab.id
-                  ? "bg-[#2563EB] text-white"
-                  : "bg-[#F4F6FA] text-[#64748B] hover:text-[#111827]"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
+      <div className="bb-account">
+        <nav aria-label="My account">
+          <strong>My account</strong>
+          <button type="button" aria-pressed={activeTab === "orders"} onClick={() => setActiveTab("orders")}>
+            <Package size={18} /> Orders ({orders.length})
+          </button>
+          <button type="button" aria-pressed={activeTab === "repairs"} onClick={() => setActiveTab("repairs")}>
+            <Wrench size={18} /> Repairs ({repairs.length})
+          </button>
+          {user.role === "CUSTOMER" && <a href="#addresses">Saved addresses ↓</a>}
+        </nav>
+        <section className="min-w-0">
+          <h2 className="text-xl font-bold">{activeTab === "orders" ? "My orders" : "My repairs"}</h2>
       {/* Orders Tab */}
       {activeTab === "orders" && (
         <div className="mt-6 space-y-4">
@@ -800,6 +786,11 @@ export default function AccountPage() {
           )}
         </div>
       )}
+          <div id="addresses" className="scroll-mt-24">
+            {user.role === "CUSTOMER" && <AddressBook key={user.id} name={user.name} phone={user.phone} />}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

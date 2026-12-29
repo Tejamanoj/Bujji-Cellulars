@@ -217,18 +217,17 @@ function RepairsContent() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="border-b border-[#E5E7EB] pb-6">
-        <Badge variant="blue">Certified Mobile Service Lab</Badge>
+      <div className="bc-service">
+        <span className="text-xs font-semibold uppercase tracking-widest">Bujji Cellulars</span>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#111827] sm:text-4xl">
-          Mobile Repair Booking &amp; Live Tracking
+          Book a repair
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm text-[#64748B]">
-          Submit your device issue, upload photos, get an upfront repair
-          estimate, and follow all 8 stages of service transparently.
+          Tell us what’s wrong with your device and add photos if you have them.
         </p>
       </div>
 
-      <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-12">
+      <div className="bb-service">
         {/* Booking Form */}
         <div className="lg:col-span-7">
           {createdBooking ? (
@@ -281,7 +280,7 @@ function RepairsContent() {
               <div className="flex items-center gap-2.5">
                 <Wrench className="h-5 w-5 text-[#2563EB]" />
                 <h2 className="text-xl font-bold text-[#111827]">
-                  Book a Repair Service
+                  Request a repair
                 </h2>
               </div>
 
@@ -458,18 +457,18 @@ function RepairsContent() {
               )}
 
               <Button type="submit" size="lg" disabled={submitting} className="w-full">
-                {submitting ? "Submitting Booking..." : "Submit Repair Booking"}
+                {submitting ? "Submitting Booking..." : "Submit request"}
               </Button>
             </form>
           )}
         </div>
 
         {/* Repair Tracking Panel */}
-        <div id="track" className="lg:col-span-5">
+        <div id="track" className="scroll-mt-24">
           <div className="rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-6 sm:p-7 space-y-5">
             <div>
               <h2 className="text-xl font-bold text-[#111827]">
-                Track Repair Status
+                Find my repair
               </h2>
               <p className="mt-1 text-xs text-[#64748B]">
                 Sign in with the account used for booking. Enter the repair reference or full mobile number. For walk-in repairs, contact the store.

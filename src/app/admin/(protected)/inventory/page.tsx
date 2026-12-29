@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminInventoryPage() {
+  const [searchText, setSearchText] = useState("");
   const { data, loading, refresh, error: loadError } = useAdminState("inventory");
   const [deltas, setDeltas] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -49,8 +50,12 @@ export default function AdminInventoryPage() {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }
 
+  const visibleRows = data.products.filter(row =>
+    [row.name, row.brand].join(" ").toLowerCase().includes(searchText.trim().toLowerCase())
+  );
+
   return (
-    <div className="space-y-8">
+    <div className="bb-admin bb-inventory space-y-8">
       <div>
         <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
           Stock Control
@@ -71,6 +76,11 @@ export default function AdminInventoryPage() {
         </div>
       )}
 
+      <div className="bb-directory">
+        <input type="search" aria-label="Search by product or brand" placeholder="Search by product or brand"
+          value={searchText} onChange={event => setSearchText(event.target.value)} />
+        <span role="status">{visibleRows.length} of {data.products.length} results</span>
+      </div>
       <div className="overflow-x-auto rounded-2xl border border-[#E5E7EB] bg-white">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-[#E5E7EB] bg-[#F4F6FA] text-xs font-semibold uppercase tracking-wider text-[#64748B]">
@@ -83,7 +93,7 @@ export default function AdminInventoryPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E5E7EB]">
-            {data.products.map((p) => (
+            {visibleRows.map((p) => (
               <tr key={p.id}>
                 <td className="px-5 py-3.5">
                   <p className="font-semibold text-[#111827]">{p.name}</p>

@@ -146,11 +146,11 @@ export default function QuickSalePage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="bb-admin bb-quick-sale space-y-6">
       <div className="print:hidden">
         <h1 className="text-2xl font-bold text-[#111827] flex items-center gap-2">
           <ReceiptIndianRupee className="h-6 w-6 text-[#2563EB]" />
-          Quick Sale (Walk-in Bill)
+          Quick sale
         </h1>
         <p className="mt-1 text-sm text-[#64748B]">
           Record physical shop sales in seconds. Stock updates automatically.
@@ -261,7 +261,7 @@ export default function QuickSalePage() {
 
         {/* Bill Summary */}
         <div className="lg:col-span-5 rounded-3xl border border-[#E5E7EB] bg-white p-5 space-y-4">
-          <h2 className="text-base font-bold text-[#111827]">Bill Details</h2>
+          <h2 className="text-base font-bold text-[#111827]">Bill details · {lines.length} lines</h2>
 
           {lines.length === 0 ? (
             <p className="rounded-xl bg-[#F4F6FA] p-4 text-sm text-[#64748B]">

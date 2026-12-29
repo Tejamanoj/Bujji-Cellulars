@@ -1,0 +1,131 @@
+/* Customer pages */
+.bb-shop {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:1rem; padding:clamp(1.15rem,3vw,2.5rem); border-radius:1.25rem;
+  background:linear-gradient(108deg,#031950,#0944bd); color:white;
+}
+.bc-store main .bb-shop > div:first-child :is(h1,p) {color:white}
+.bb-shop > div:last-child {flex:1 1 32rem; justify-content:flex-end; color:var(--ink)}
+.bb-shop > div:last-child > div:first-child {flex:1 1 15rem}
+.bb-shop :is(input,select) {background:white; height:3rem; max-width:100%}
+.bb-shop button {background:white;color:var(--ink)}
+.bb-pills {display:flex;gap:.6rem;overflow-x:auto;padding:1.25rem 0;scrollbar-width:thin}
+.bb-pills button {min-height:40px;font-size:.855rem}
+.bb-filter > div:first-child {padding:1.2rem;background:white;border:1px solid var(--line);box-shadow:0 8px 22px #05296a08}
+.bb-filter > div:first-child > div {padding-bottom:.85rem;border-bottom:1px solid var(--line)}
+.bb-filter h2 {font-size:1.15rem}
+.bb-photos,.bb-buy {min-width:0}
+.bb-photos {align-self:start;display:grid;gap:1rem}
+.bb-thumbs {display:flex;gap:.75rem;overflow:auto;padding:3px}
+.bb-thumbs button {flex-shrink:0}
+.bb-buy h1 {font-size:clamp(1.75rem,3vw,2.75rem);line-height:1.1}
+.bb-buy > div:first-child {padding-bottom:1rem;border-bottom:1px solid var(--line)}
+.bb-specs {display:grid;gap:.6rem;margin-top:1rem}
+.bb-specs > div {background:#f4f8ff;display:flex;flex-direction:column;gap:.3rem;border-radius:10px;padding:.85rem;overflow-wrap:anywhere}
+.bb-specs dd {color:var(--ink);font-weight:650}
+.bc-item {container-type:inline-size}
+.bb-price {display:grid;align-items:center;gap:.75rem;padding-top:.85rem;margin-top:.9rem;border-top:1px solid var(--line)}
+@container (min-width: 265px) {
+  .bb-price {grid-template-columns:minmax(0,1fr) auto}
+  .bb-price > a[href="#store-contact"] {grid-column:1/-1}
+}
+.bb-lines {border-block:1px solid var(--line)}
+.bb-lines > div {border:0;border-radius:0;padding-inline:.4rem}
+.bb-lines > div + div {border-top:1px solid var(--line)}
+.bb-back {display:inline-flex;padding:1rem 0;color:var(--action);font-weight:600}
+.bb-steps {counter-reset:stage}
+.bb-step {counter-increment:stage;border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,2vw,1.75rem);background:white}
+.bb-step > h2 {display:flex;align-items:center;gap:.75rem;padding-bottom:.9rem;border-bottom:1px solid var(--line)}
+.bb-step > h2::before {content:counter(stage);display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:#082876;color:white;font-size:.9rem}
+.bb-upi > div:first-child {display:grid;gap:1.4rem;align-items:start;border-color:var(--line);box-shadow:0 14px 46px #04236a0c}
+.bb-upi > div:first-child > * {min-width:0;margin:0}
+.bb-qr {background:#f2f7ff;border:1px solid var(--line);border-radius:1rem;padding:1rem;display:grid;justify-items:center;gap:1rem;overflow-wrap:anywhere}
+.bb-qr img {width:min(14rem,100%);height:auto}
+.bb-qr > div:last-child {min-width:0;max-width:100%}
+.bb-proof {padding:.25rem;overflow-wrap:anywhere}
+.bb-proof input {max-width:100%}
+.bb-service {display:grid;gap:1.5rem;margin:1.5rem auto}
+.bb-service > div {min-width:0}
+.bb-service #track > div {background:#eff5ff;border-color:var(--line)}
+.bb-account {display:grid;gap:1.75rem;margin-top:1.75rem}
+.bb-account nav {display:flex;gap:.4rem;align-self:start;overflow-x:auto;padding:.45rem;border:1px solid var(--line);border-radius:1rem}
+.bb-account nav > :is(a,button) {display:flex;align-items:center;gap:.55rem;white-space:nowrap;font-weight:600;font-size:.9rem;cursor:pointer;padding:.8rem;border-radius:.65rem}
+.bb-account nav > strong {display:none}
+.bb-account nav > [aria-pressed=true] {background:#e9f1ff;color:#063bc8}
+.bb-account section > h2 {color:var(--ink);font-size:1.5rem}
+.bb-account section > div > div {overflow-wrap:anywhere}
+.bc-account > div:first-child {overflow-wrap:anywhere}
+.bc-account > div:first-child > div {min-width:0}
+@media(min-width:640px) {
+  .bb-specs {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bb-service #track > div > form {max-width:36rem}
+}
+@media(min-width:1024px) {
+  .bb-filter,.bc-cart-summary {position:sticky;top:5.25rem;align-self:start}
+  .bb-photos:has(.bb-thumbs) {grid-template-columns:5.25rem minmax(0,1fr)}
+  .bb-photos:has(.bb-thumbs) .bc-gallery {grid-column:2;aspect-ratio:1}
+  .bb-thumbs {grid-row:1;grid-column:1;flex-direction:column;max-height:26rem}
+  .bb-account {grid-template-columns:15rem minmax(0,1fr)}
+  .bb-account nav {flex-direction:column;position:sticky;top:5.5rem}
+  .bb-account nav > strong {display:block;padding:.75rem}
+  .bb-service form[novalidate] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.35rem}
+  .bb-service form[novalidate] > * {grid-column:1/-1;margin:0;min-width:0}
+  .bb-service form[novalidate] > .grid:nth-child(2),
+  .bb-service form[novalidate] > .grid:nth-child(3) {grid-column:auto}
+  .bb-service form[novalidate] > button {justify-self:end}
+  .bb-upi > div:first-child {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .bb-upi > div:first-child > :first-child {grid-column:1/-1}
+}
+@media(max-width:639px) {
+  .bb-shop > div:last-child {justify-content:space-between}
+  .bb-shop > div:last-child > div:first-child {flex-basis:100%}
+  .bb-shop select {min-width:0;flex:1}
+  .bb-lines > div {gap:.8rem}
+  .bb-step,.bb-service form[novalidate],.bb-service #track > div,.bb-upi > div:first-child {padding:1rem}
+  .bb-account {grid-template-columns:minmax(0,1fr)}
+  .bb-account nav > strong {display:none}
+  .bb-account nav {flex-wrap:wrap}
+  .bb-account nav > :is(button,a) {font-size:.8rem;padding:.65rem}
+}
+/* Management pages */
+@media screen {
+  .bb-admin {width:100%;min-width:0;max-width:96rem;margin-inline:auto}
+  .bb-admin > :first-child:has(h1),.bb-admin > h1:first-child {
+    padding:clamp(1rem,2vw,1.75rem);
+    background:linear-gradient(115deg,white 48%,#e6efff);
+    border-radius:1rem;border:1px solid var(--line);border-left:5px solid #194cd0;
+  }
+  .bb-admin h1 {font-size:clamp(1.4rem,2vw,2rem);line-height:1.2;letter-spacing:-.04em}
+  .bb-admin > .overflow-x-auto table {min-width:44rem}
+  .bb-directory {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.8rem;background:white;border:1px solid var(--line);padding:1rem;border-radius:1rem;margin-bottom:.8rem}
+  .bb-directory input {width:min(100%,28rem);border:1px solid #b6c9e8;border-radius:.7rem;background:#f7faff;padding:.7rem 1rem}
+  .bb-directory span {color:#42597d;font-size:.875rem}
+  .bb-bars {display:grid;gap:.7rem;padding:1rem 0;border-block:1px solid var(--line)}
+  .bb-bars > div {display:grid;grid-template-columns:4.4rem minmax(0,1fr) auto;align-items:center;gap:.75rem;font-size:.85rem}
+  .bb-bars > div > div {height:.55rem;border-radius:1rem;overflow:hidden;background:#edf3ff}
+  .bb-bars i {display:block;background:#164bc9;height:100%;border-radius:1rem}
+  .bb-dashboard .grid > div {overflow-wrap:anywhere}
+  .bb-dashboard .grid > a {gap:1rem}
+  .bb-orders > .space-y-3,.bb-products > .flex-col,.bb-notifications > .flex-wrap:nth-child(2),.bb-repairs > .gap-2,.bb-reports > .gap-2 {
+    background:white;padding:1rem;border-radius:1rem;border:1px solid var(--line)
+  }
+  .bb-orders > .space-y-4 > div,.bb-repairs > .space-y-4 > div {border-left:4px solid #b0caff}
+  .bb-products > .grid > div {min-width:0}
+  .bb-settings nav {gap:.55rem}
+  .bb-settings nav button {min-height:3.5rem}
+  .bb-settings section {overflow-wrap:anywhere}
+}
+@media screen and (min-width:1200px) {
+  .bb-settings > .grid {grid-template-columns:15rem minmax(0,1fr)}
+  .bb-quick-sale > .grid > :last-child {align-self:start;position:sticky;top:1rem}
+  .bb-orders > .space-y-3 {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+  .bb-products > .grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr))}
+}
+.bb-totals {display:flex;gap:.8rem;flex-wrap:wrap}
+.bb-totals span {flex:1 1 8rem;display:flex;align-items:center;justify-content:space-between;gap:.5rem;background:white;border:1px solid var(--line);border-radius:1rem;padding:1rem;color:#496182;font-size:.9rem}
+.bb-totals strong {font-size:1.45rem;line-height:1;color:var(--ink)}
+.bb-section-label {font-weight:650;color:#1747b4;border-bottom:1px solid #d8e2f6;padding-bottom:.8rem}
+.bb-count {padding:.5rem .8rem;align-self:center;color:#1644ab;background:#eef5ff;font-weight:600;border-radius:10px;font-size:.82rem}
+.bb-orders > .space-y-3 > .relative {flex:1 1 17rem;min-width:0}
+.bb-admin :is(button[aria-pressed],.bb-repairs > .gap-2 button) {min-height:40px}
+.bb-admin .bb-directory input {min-width:0}

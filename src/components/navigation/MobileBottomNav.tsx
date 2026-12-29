@@ -45,7 +45,7 @@ export function MobileBottomNav() {
       aria-label="Mobile Navigation"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E5E7EB] bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      <div className="grid h-14 grid-cols-5 items-center px-1">
+      <div className="grid h-16 grid-cols-5 items-center px-1">
         {ITEMS.map((item) => {
           const Icon = item.icon;
           const active =
@@ -57,12 +57,13 @@ export function MobileBottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`relative touch-manipulation active:bg-blue-100 flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-medium transition-colors sm:text-[11px] ${
-                active ? "bg-[#EFF6FF] text-[#2563EB]" : "text-[#64748B]"
+              aria-current={active ? "page" : undefined}
+              className={`relative touch-manipulation active:bg-blue-100 flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-colors sm:text-[11px] ${
+                active ? "bg-blue-50 text-[#133ece] font-bold" : "text-[#30466b]"
               }`}
             >
               <div className="relative">
-                <Icon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+                <Icon className="h-[21px] w-[21px] sm:h-5 sm:w-5" />
                 {item.badge && mounted && totalItems > 0 && (
                   <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2563EB] px-1 text-[9px] font-bold text-white">
                     {totalItems}

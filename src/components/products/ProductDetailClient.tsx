@@ -107,10 +107,10 @@ export function ProductDetailClient({
         Back to {product.category}
       </Link>
 
-      <div className="mt-6 grid grid-cols-1 gap-10 lg:grid-cols-12">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:gap-12 lg:grid-cols-12">
         {/* Image Gallery */}
-        <div className="lg:col-span-6 space-y-4">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-8">
+        <div className="bb-photos lg:col-span-6">
+          <div className="bc-gallery relative aspect-[4/3] w-full overflow-hidden rounded-3xl border border-[#E5E7EB] bg-[#F4F6FA] p-8">
             <Image
               src={optimizeCloudinaryUrl(
                 product.images[selectedImageIdx]?.url ||
@@ -126,10 +126,11 @@ export function ProductDetailClient({
           </div>
 
           {product.images.length > 1 && (
-            <div className="flex gap-3">
+            <div className="bb-thumbs">
               {product.images.map((img, idx) => (
                 <button
                   key={img.id}
+                  aria-pressed={idx === selectedImageIdx}
                   type="button"
                   onClick={() => setSelectedImageIdx(idx)}
                   className={`relative h-20 w-20 overflow-hidden rounded-xl border bg-[#F4F6FA] p-2 cursor-pointer ${
@@ -152,7 +153,7 @@ export function ProductDetailClient({
         </div>
 
         {/* Product Info & Purchase */}
-        <div className="lg:col-span-6 space-y-6">
+        <div className="bb-buy lg:col-span-6 space-y-6">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="blue">{product.brand}</Badge>
@@ -346,12 +347,12 @@ export function ProductDetailClient({
       </div>
 
       {/* Specifications & Reviews */}
-      <div className="mt-14 grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="lg:col-span-7 rounded-2xl border border-[#E5E7EB] bg-white p-6">
           <h2 className="text-lg font-bold text-[#111827]">
-            Technical Specifications
+            Key specifications
           </h2>
-          <dl className="mt-4 divide-y divide-[#E5E7EB]">
+          <dl className="bb-specs">
             {Object.entries(product.specifications).map(([key, val]) => (
               <div
                 key={key}

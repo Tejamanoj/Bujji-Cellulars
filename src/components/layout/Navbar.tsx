@@ -35,12 +35,12 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full border-b border-[#E5E7EB] bg-white/95 sm:bg-white/90 sm:backdrop-blur-md">
+      <header className="bc-top sticky top-0 z-40 w-full border-b border-[#E5E7EB] bg-white">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
           {/* Brand Logo */}
           <Link
             href="/"
-            className="flex min-w-0 shrink-0 items-center gap-2 text-[#111827] transition-opacity hover:opacity-90 sm:gap-2.5"
+            className="flex min-w-0 shrink-0 items-center gap-2 text-[#071e59] transition-opacity hover:opacity-90 sm:gap-2.5"
           >
             <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-xs sm:h-10 sm:w-10">
               <Image
@@ -52,8 +52,8 @@ export function Navbar() {
                 loading="eager"
               />
             </div>
-            <div className={isAuthenticated ? "hidden min-[440px]:flex flex-col leading-none" : "flex flex-col leading-none"}>
-              <span className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">
+            <div className={isAuthenticated ? "hidden min-[440px]:flex flex-col leading-none" : "hidden min-[380px]:flex flex-col leading-none"}>
+              <span className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-xl">
                 Bujji <span className="text-[#2563EB]">Cellulars</span>
               </span>
               <span className="hidden whitespace-nowrap text-[10px] font-medium uppercase tracking-widest text-[#64748B] sm:block">
@@ -68,7 +68,7 @@ export function Navbar() {
               <Link
                 key={link.href}
                 href={link.href}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-[#64748B] transition-colors hover:bg-[#F4F6FA] hover:text-[#111827]"
+                className="rounded-lg px-1.5 xl:px-3 py-2 text-sm font-medium text-[#64748B] transition-colors hover:bg-[#F4F6FA] hover:text-[#111827]"
               >
                 {link.label}
               </Link>
@@ -85,7 +85,7 @@ export function Navbar() {
               className="flex h-9 w-9 items-center justify-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] text-sm text-[#64748B] transition-colors hover:border-[#2563EB]/40 hover:text-[#111827] sm:h-10 sm:w-auto sm:px-3"
             >
               <Search className="h-4 w-4" />
-              <span className="hidden md:inline">Search...</span>
+              <span className="hidden xl:inline">Search products</span>
             </button>
 
             <div className="relative">
@@ -122,7 +122,7 @@ export function Navbar() {
             <Link
               href="/cart"
               aria-label="Shopping cart"
-              className="relative flex h-9 items-center gap-1.5 rounded-xl bg-[#111827] px-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2563EB] sm:h-10 sm:gap-2 sm:px-3.5"
+              className="relative flex h-9 items-center gap-1.5 rounded-xl bg-[#062362] px-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2563EB] sm:h-10 sm:gap-2 sm:px-3.5"
             >
               <ShoppingBag className="h-4 w-4" />
               <span className="hidden sm:inline">Cart</span>

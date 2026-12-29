@@ -31,6 +31,7 @@ const REPAIR_STATUSES: RepairStatus[] = [
 ];
 
 export default function AdminRepairsPage() {
+  const [jobSearch, setJobSearch] = useState("");
   const { data, loading, refresh, error: loadError } = useAdminState("repairs");
   const [statusMap, setStatusMap] = useState<Record<string, RepairStatus>>({});
   const [diagMap, setDiagMap] = useState<Record<string, string>>({});
@@ -224,8 +225,31 @@ export default function AdminRepairsPage() {
     return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
   }
 
+  const visibleJobs = data.repairs
+    .filter((repair) => {
+      if (filterTab === "NEW") return repair.status === "BOOKING_RECEIVED";
+      if (filterTab === "ONGOING") {
+        return !["BOOKING_RECEIVED", "READY_FOR_PICKUP", "COMPLETED", "CANCELLED"].includes(repair.status);
+      }
+      if (filterTab === "READY") return repair.status === "READY_FOR_PICKUP";
+      if (filterTab === "PENDING_PAY") {
+        return (
+          repair.paymentStatus === "PENDING_VERIFICATION" ||
+          repair.paymentStatus === "PAYMENT_REQUESTED" ||
+          ((repair.remainingBalance || 0) > 0 && repair.status !== "CANCELLED")
+        );
+      }
+      if (filterTab === "COMPLETED") {
+        return repair.status === "COMPLETED" || repair.status === "CANCELLED";
+      }
+      return true;
+    }).filter(job =>
+    [job.referenceNumber, job.mobileBrand, job.deviceModel, job.customerName, job.customerPhone]
+      .join(" ").toLowerCase().includes(jobSearch.trim().toLowerCase())
+  );
+
   return (
-    <div className="space-y-8">
+    <div className="bb-admin bb-repairs space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
@@ -269,6 +293,11 @@ export default function AdminRepairsPage() {
         </div>
       )}
 
+      <div className="bb-directory">
+        <input type="search" placeholder="Search repair, phone, device or customer" aria-label="Search repairs"
+          value={jobSearch} onChange={e => setJobSearch(e.target.value)} />
+        <span role="status">{visibleJobs.length} matching repairs</span>
+      </div>
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -311,26 +340,8 @@ export default function AdminRepairsPage() {
       </div>
 
       <div className="space-y-4">
-        {data.repairs
-          .filter((repair) => {
-            if (filterTab === "NEW") return repair.status === "BOOKING_RECEIVED";
-            if (filterTab === "ONGOING") {
-              return !["BOOKING_RECEIVED", "READY_FOR_PICKUP", "COMPLETED", "CANCELLED"].includes(repair.status);
-            }
-            if (filterTab === "READY") return repair.status === "READY_FOR_PICKUP";
-            if (filterTab === "PENDING_PAY") {
-              return (
-                repair.paymentStatus === "PENDING_VERIFICATION" ||
-                repair.paymentStatus === "PAYMENT_REQUESTED" ||
-                ((repair.remainingBalance || 0) > 0 && repair.status !== "CANCELLED")
-              );
-            }
-            if (filterTab === "COMPLETED") {
-              return repair.status === "COMPLETED" || repair.status === "CANCELLED";
-            }
-            return true;
-          })
-          .map((repair) => (
+        {!visibleJobs.length && <p className="p-5 text-center text-slate-600">No repairs match these filters.</p>}
+        {visibleJobs.map((repair) => (
           <div
             key={repair.id}
             className="rounded-2xl border border-[#E5E7EB] bg-white p-6 space-y-4"

@@ -53,10 +53,10 @@ export function ProductCard({ product }: ProductCardProps) {
   };
 
   return (
-    <HoverLiftCard className="group flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white transition-shadow duration-200 hover:shadow-lg hover:shadow-[#111827]/5">
+    <HoverLiftCard className="bc-item group flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white transition-shadow duration-200 hover:shadow-lg hover:shadow-[#111827]/5">
       <Link
         href={`/products/${product.slug}`} onPointerEnter={() => router.prefetch(`/products/${product.slug}`)} onTouchStart={() => router.prefetch(`/products/${product.slug}`)}
-        className="relative aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] p-5"
+        className="relative aspect-square sm:aspect-[5/4] w-full overflow-hidden bg-gradient-to-b from-[#f1f6ff] to-white p-4"
       >
         <div className="absolute left-1.5 top-1.5 z-10 flex flex-wrap items-center gap-1.5">
           {sample && (
@@ -112,7 +112,7 @@ export function ProductCard({ product }: ProductCardProps) {
           </div>
         </div>
 
-        <div className="mt-3 flex flex-col gap-2 border-t border-[#E5E7EB] pt-3.5">
+        <div className="bb-price">
           <div>
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-base sm:text-lg font-bold text-[#111827]">
@@ -140,7 +140,7 @@ export function ProductCard({ product }: ProductCardProps) {
           {!sample && product.quickAddLimit && product.inStock ? (
             <button type="button" onClick={handleQuickAdd} disabled={atLimit}
               aria-label={atLimit ? "Stock limit reached" : `Add ${product.name} to cart`}
-              className="flex min-h-11 items-center justify-center gap-1 rounded-lg bg-blue-50 px-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:text-slate-500">
+              className="flex min-h-11 items-center justify-center gap-1 rounded-lg bg-[#07246b] px-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:bg-slate-100 disabled:text-slate-500">
               {!atLimit && <Plus size={16} />}
               {atLimit ? "Limit reached" : "Add"}
             </button>

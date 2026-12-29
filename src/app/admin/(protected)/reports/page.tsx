@@ -135,12 +135,12 @@ export default function AdminReportsPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="bb-admin bb-reports space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-[#111827] flex items-center gap-2">
             <BarChart3 className="h-6 w-6 text-[#2563EB]" />
-            Business Reports (IST)
+            Sales reports · IST
           </h1>
           <p className="mt-1 text-sm text-[#64748B]">
             Shop sales, verified UPI &amp; collected COD revenue, refunds, repair collections, and stock insights.

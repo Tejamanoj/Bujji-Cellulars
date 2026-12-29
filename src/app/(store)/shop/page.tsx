@@ -25,7 +25,12 @@ async function initialCatalog() {
   };
 }
 
-export default async function ShopPage() {
+async function ShopCatalog() {
+  const initial = await initialCatalog();
+  return <ShopCatalogClient initial={initial} />;
+}
+
+export default function ShopPage() {
   return (
     <Suspense
       fallback={
@@ -42,7 +47,7 @@ export default async function ShopPage() {
         </div>
       }
     >
-      <ShopCatalogClient initial={await initialCatalog()} />
+      <ShopCatalog />
     </Suspense>
   );
 }

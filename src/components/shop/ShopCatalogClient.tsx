@@ -143,16 +143,16 @@ export function ShopCatalogClient({ initial }: { initial: {
 
   const activeCategoryName =
     category === "all"
-      ? "All Electronics & Mobiles"
+      ? "Shop devices"
       : categories.find((c) => c.slug === category)?.name || "Shop";
 
   return (
     <div className="mx-auto max-w-7xl px-3 py-6 sm:py-10 sm:px-6 lg:px-8">
       {/* Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-[#E5E7EB] pb-6 md:flex-row md:items-end">
+      <div className="bb-shop">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
-            Bujji Cellulars Catalog
+            Browse the store
           </p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight text-[#111827]">
             {activeCategoryName}
@@ -172,7 +172,7 @@ export function ShopCatalogClient({ initial }: { initial: {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search brand or model..."
+              aria-label="Search products" placeholder="Search by brand or model"
               className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#64748B] focus:border-[#2563EB] focus:bg-white focus:outline-none"
             />
           </div>
@@ -205,7 +205,7 @@ export function ShopCatalogClient({ initial }: { initial: {
       </div>
 
       {/* Category Pills */}
-      <div className="mt-6 flex gap-2 overflow-x-auto pb-2">
+      <div className="bb-pills">
         <button
           type="button"
           onClick={() => {
@@ -240,7 +240,7 @@ export function ShopCatalogClient({ initial }: { initial: {
       <div className="mt-4 grid grid-cols-1 gap-4 lg:gap-8 lg:grid-cols-12">
         {/* Filters Sidebar */}
         <aside
-          className={`lg:col-span-3 space-y-6 ${
+          className={`bb-filter lg:col-span-3 space-y-6 ${
             mobileFiltersOpen ? "block" : "hidden lg:block"
           }`}
         >
@@ -329,7 +329,7 @@ export function ShopCatalogClient({ initial }: { initial: {
         {/* Product Grid */}
         <div className="lg:col-span-9">
           {loading ? (
-            <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
@@ -358,7 +358,7 @@ export function ShopCatalogClient({ initial }: { initial: {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
                 {products.map((product) => (
                   <ProductCard key={product.id} product={product} />
                 ))}

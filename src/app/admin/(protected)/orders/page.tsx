@@ -162,16 +162,20 @@ export default function AdminOrdersPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="bb-admin bb-orders space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-widest text-[#2563EB]">
           Fulfillment, UPI Verification &amp; COD
         </p>
         <h1 className="mt-1 text-2xl font-bold text-[#111827] sm:text-3xl">
-          Orders &amp; Payment Management
+          Orders and payments
         </h1>
       </div>
 
+      <div className="bb-totals">
+        <span>All orders <strong>{data.orders.length}</strong></span>
+        <span>Results <strong>{filteredOrders.length}</strong></span>
+      </div>
       {/* Search & Filters */}
       <div className="space-y-3 rounded-2xl border border-[#E5E7EB] bg-white p-4">
         <div className="relative">
@@ -180,7 +184,7 @@ export default function AdminOrdersPage() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by Order ID, customer name, phone, or UTR..."
+            aria-label="Search orders" placeholder="Order, name, phone or UTR"
             className="h-10 w-full rounded-xl border border-[#E5E7EB] pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none"
           />
         </div>
@@ -188,6 +192,7 @@ export default function AdminOrdersPage() {
           {PAYMENT_FILTERS.map((f) => (
             <button
               key={f.id}
+              aria-pressed={filter === f.id}
               type="button"
               onClick={() => setFilter(f.id)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
