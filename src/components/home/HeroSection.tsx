@@ -48,6 +48,8 @@ export function HeroSection() {
     setPosition(([p]) => [p + delta, p]);
   }
 
+  const next = slides[(active + 1) % count];
+
   return (
     <section className="bcHero" aria-label="Shop and repair" aria-roledescription="carousel"
       onPointerEnter={e => { if (e.pointerType === "mouse") setHover(true); }}
@@ -73,6 +75,7 @@ export function HeroSection() {
         if (Math.abs(dx) > Math.max(45, Math.abs(dy) * 1.4)) move(dx < 0 ? 1 : -1);
       }}>
       <h1 className="sr-only">Bujji Cellulars — devices, accessories and repairs</h1>
+      <div className="bcStage">
       <div aria-live={stopped ? "polite" : "off"}>
         {slides.map(([title, action, href, backgroundPosition], i) => {
           const offset = (i - active + count) % count;
@@ -84,6 +87,7 @@ export function HeroSection() {
                 zIndex: offset === 0 ? 2 : outgoing ? 1 : 0 }}>
               <div className="bcPhoto" style={{ backgroundPosition }} />
               <div className="bcCopy">
+                <small>Bujji Cellulars <span>/</span> 0{i + 1}</small>
                 <h2>{title}</h2>
                 <Link href={href}>{action} <ArrowUpRight size={17} /></Link>
               </div>
@@ -104,6 +108,12 @@ export function HeroSection() {
         <button aria-label="Previous slide" onClick={() => move(-1)}><ChevronLeft /></button>
         <button aria-label="Next slide" onClick={() => move(1)}><ChevronRight /></button>
       </div>
+      </div>
+      <button type="button" className="bcNext" aria-label={"Preview next slide: " + next[0]} onClick={() => move(1)}>
+        <span className="bcNextPhoto" key={next[0]} style={{ backgroundPosition: next[3] }} />
+        <span className="bcNextText"><small>Up next</small>{next[0]}</span>
+        <ChevronRight aria-hidden="true" />
+      </button>
     </section>
   );
 }
