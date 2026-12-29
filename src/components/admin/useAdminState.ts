@@ -42,7 +42,7 @@ export interface AdminStatePayload {
 // Never persisted to storage; cleared on 401/403 or explicit refresh().
 const cache = new Map<string,{data:AdminStatePayload;ts:number}>();
 const pending = new Map<string,Promise<AdminStatePayload>>();
-const ttl=15_000;
+const ttl=45_000;
 let generation=0;
 
 export function clearAdminClientCache() {
@@ -51,9 +51,10 @@ export function clearAdminClientCache() {
   pending.clear();
 }
 
-type Scope = "orders" | "repairs" | "customers" | "inventory" | "all";
+type Scope = "orders" | "repairs" | "customers" | "inventory" | "products" | "all";
 type View<S extends Scope> = S extends "all" ? AdminStatePayload :
   S extends "inventory" ? Pick<AdminStatePayload,"products"|"inventoryTransactions"> :
+  S extends "products" ? Pick<AdminStatePayload,"products"|"categories"> :
   Pick<AdminStatePayload,Extract<S,keyof AdminStatePayload>>;
 
 function request(scope:Scope) {
@@ -79,7 +80,7 @@ export function useAdminState<S extends Scope = "all">(scope:S="all" as S) {
   const router=useRouter();
   const [data,setData]=useState<View<S>|null>(()=>{
     const item=cache.get(scope);
-    return item && Date.now()-item.ts<ttl ? item.data as View<S> : null;
+    return item ? item.data as View<S> : null;
   });
   const [error,setError]=useState("");
   const load=useCallback(async (valid:()=>boolean)=>{
@@ -98,10 +99,11 @@ export function useAdminState<S extends Scope = "all">(scope:S="all" as S) {
     await load(()=>true);
   },[load]);
   useEffect(()=>{
-    if (data) return;
+    const item = cache.get(scope);
+    if (item && Date.now() - item.ts < ttl) return;
     let active=true;
     queueMicrotask(()=>{ if (active) void load(()=>active); });
     return ()=>{active=false;};
-  },[data,load]);
+  },[scope,load]);
   return {data,loading:!data && !error,error,refresh};
 }

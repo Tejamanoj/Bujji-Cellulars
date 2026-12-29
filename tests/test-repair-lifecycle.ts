@@ -67,7 +67,32 @@ function run() {
   assert.match(proofApi, /PAY_AT_STORE/);
   assert.match(proofApi, /ONLINE_UPI/);
 
-  // 4. Verify SQL migration is strictly additive
+  // 4. Verify simplified customer repair portal UI (Book -> Ongoing -> Completed -> Payment -> Receipt)
+  const customerPortal = fs.readFileSync(
+    path.join(process.cwd(), "src/components/repairs/CustomerMyRepairs.tsx"),
+    "utf8"
+  );
+  assert.match(customerPortal, /Ongoing Repairs/);
+  assert.match(customerPortal, /Completed Repairs/);
+  assert.match(customerPortal, /Repair Ongoing/);
+  assert.match(customerPortal, /Pay via UPI/);
+  assert.match(customerPortal, /Pay at Store/);
+  assert.match(customerPortal, /Copy UPI ID/);
+  assert.match(customerPortal, /Copy Amount/);
+  assert.match(customerPortal, /Download Receipt/);
+  assert.doesNotMatch(customerPortal, /TIMELINE_STEPS/);
+  assert.doesNotMatch(customerPortal, /Open UPI App/);
+
+  const checkoutPage = fs.readFileSync(
+    path.join(process.cwd(), "src/app/(store)/checkout/page.tsx"),
+    "utf8"
+  );
+  assert.match(checkoutPage, /Copy UPI ID/);
+  assert.match(checkoutPage, /Copy Amount/);
+  assert.doesNotMatch(checkoutPage, /UPI_APPS/);
+  assert.doesNotMatch(checkoutPage, /tez:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay|bhim:\/\/upi\/pay/);
+
+  // 5. Verify SQL migration is strictly additive
   const migrationSql = fs.readFileSync(
     path.join(process.cwd(), "prisma/migrations/20261229_repair_payment_lifecycle.sql"),
     "utf8"

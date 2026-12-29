@@ -20,7 +20,7 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminProductsPage() {
-  const { data, loading, refresh } = useAdminState();
+  const { data, loading, refresh } = useAdminState("products");
 
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");

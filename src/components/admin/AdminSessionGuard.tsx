@@ -15,7 +15,21 @@ const CHANNEL_NAME = "bujji-admin-session";
 export function AdminSessionGuard() {
   const pathname = usePathname();
   const router = useRouter();
-  const [timeoutMinutes, setTimeoutMinutes] = useState(30);
+  const [timeoutMinutes, setTimeoutMinutes] = useState(() => {
+    if (typeof window === "undefined") return 30;
+    try {
+      const raw = window.sessionStorage.getItem("bujji_admin_timeout_cache");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { minutes?: number; ts?: number };
+        if (typeof parsed.minutes === "number" && typeof parsed.ts === "number" && Date.now() - parsed.ts < 60_000) {
+          return parsed.minutes;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 30;
+  });
   const [warningSecondsLeft, setWarningSecondsLeft] = useState<number | null>(
     null
   );
@@ -90,7 +104,22 @@ export function AdminSessionGuard() {
   }, [sendHeartbeat]);
 
   useEffect(() => {
-    lastActivityRef.current = Date.now();
+    const now = Date.now();
+    lastActivityRef.current = now;
+    lastHeartbeatRef.current = now;
+
+    try {
+      const raw = window.sessionStorage.getItem("bujji_admin_timeout_cache");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { minutes?: number; ts?: number };
+        if (typeof parsed.minutes === "number" && typeof parsed.ts === "number" && now - parsed.ts < 60_000) {
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
     // Fetch configured timeout from server
     fetch("/api/admin/session", { cache: "no-store" })
       .then(async (res) => {
@@ -98,6 +127,14 @@ export function AdminSessionGuard() {
           const data = (await res.json()) as { timeoutMinutes?: number };
           if (typeof data.timeoutMinutes === "number") {
             setTimeoutMinutes(data.timeoutMinutes);
+            try {
+              window.sessionStorage.setItem(
+                "bujji_admin_timeout_cache",
+                JSON.stringify({ minutes: data.timeoutMinutes, ts: Date.now() })
+              );
+            } catch {
+              // Ignore storage errors
+            }
           }
         }
       })

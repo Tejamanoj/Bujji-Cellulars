@@ -15,12 +15,10 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  ExternalLink,
   Home,
   QrCode,
   RefreshCw,
   ShieldCheck,
-  Smartphone,
   Store,
   Trash2,
   Upload,
@@ -45,19 +43,7 @@ function deliveryFrom(row: Saved) {
   return { ...row, addressLine2: row.addressLine2 ?? "" };
 }
 
-type UpiAppChoice = "gpay" | "phonepe" | "paytm" | "bhim" | "other" | "qr";
-
-const UPI_APPS: { id: UpiAppChoice; label: string; badge: string }[] = [
-  { id: "gpay", label: "Google Pay", badge: "GPay" },
-  { id: "phonepe", label: "PhonePe", badge: "Pe" },
-  { id: "paytm", label: "Paytm", badge: "Paytm" },
-  { id: "bhim", label: "BHIM", badge: "BHIM" },
-  { id: "other", label: "Other UPI Apps", badge: "UPI" },
-  { id: "qr", label: "Scan UPI QR", badge: "QR" },
-];
-
-function buildUpiIntent(
-  app: UpiAppChoice,
+function buildUpiQrPayload(
   upiId: string,
   upiName: string,
   amount: number,
@@ -66,18 +52,7 @@ function buildUpiIntent(
   const q = `pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
     upiName
   )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
-  switch (app) {
-    case "gpay":
-      return `tez://upi/pay?${q}`;
-    case "phonepe":
-      return `phonepe://pay?${q}`;
-    case "paytm":
-      return `paytmmp://pay?${q}`;
-    case "bhim":
-      return `bhim://upi/pay?${q}`;
-    default:
-      return `upi://pay?${q}`;
-  }
+  return `upi://pay?${q}`;
 }
 
 export default function CheckoutPage() {
@@ -97,7 +72,6 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<"UPI_QR" | "CASH_ON_DELIVERY">(
     "UPI_QR"
   );
-  const [upiApp, setUpiApp] = useState<UpiAppChoice>("gpay");
 
   const [saved, setSaved] = useState<Saved[]>([]);
   const [selected, select] = useState("");
@@ -207,6 +181,7 @@ export default function CheckoutPage() {
   const [pendingOrder, setPendingOrder] = useState<OrderRecord | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [copiedAmount, setCopiedAmount] = useState(false);
 
   const [upiReference, setUpiReference] = useState("");
   const [screenshotUrl, setScreenshotUrl] = useState("");
@@ -287,8 +262,7 @@ export default function CheckoutPage() {
     const upiId = merchantUpi(pendingOrder.paymentUpiId || settings?.upiId);
     if (!upiId) return;
     const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
-    const uri = buildUpiIntent(
-      "qr",
+    const uri = buildUpiQrPayload(
       upiId,
       upiName,
       pendingOrder.totalAmount,
@@ -308,6 +282,16 @@ export default function CheckoutPage() {
       await navigator.clipboard.writeText(upiId);
       setCopiedUpi(true);
       setTimeout(() => setCopiedUpi(false), 2000);
+    } catch {
+      // Fallback ignored silently
+    }
+  };
+
+  const handleCopyAmount = async (amount: number) => {
+    try {
+      await navigator.clipboard.writeText(amount.toFixed(2));
+      setCopiedAmount(true);
+      setTimeout(() => setCopiedAmount(false), 2000);
     } catch {
       // Fallback ignored silently
     }
@@ -545,13 +529,6 @@ export default function CheckoutPage() {
       <Link href="/account" className="text-blue-700 underline">My Orders</Link>.
     </div>;
     const upiName = pendingOrder.paymentUpiName || settings?.upiDisplayName || "Bujji Cellulars";
-    const intentUrl = buildUpiIntent(
-      upiApp,
-      upiId,
-      upiName,
-      pendingOrder.totalAmount,
-      `Order ${pendingOrder.orderNumber}`
-    );
 
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8 space-y-6">
@@ -576,47 +553,7 @@ export default function CheckoutPage() {
             </div>
           </div>
 
-          {/* Choose UPI App */}
-          <div>
-            <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#64748B]">
-              1. Open Your UPI App or Scan QR
-            </p>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              {UPI_APPS.map((app) => (
-                <button
-                  key={app.id}
-                  type="button"
-                  onClick={() => setUpiApp(app.id)}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-3 text-left text-sm font-semibold transition cursor-pointer ${
-                    upiApp === app.id
-                      ? "border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]"
-                      : "border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F4F6FA]"
-                  }`}
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F4F6FA] text-[10px] font-bold text-[#111827]">
-                    {app.badge}
-                  </span>
-                  <span className="truncate">{app.label}</span>
-                </button>
-              ))}
-            </div>
-
-            {upiApp !== "qr" && (
-              <a
-                href={intentUrl}
-                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] text-sm font-semibold text-white transition hover:bg-[#1D4ED8]"
-              >
-                <Smartphone className="h-4 w-4" />
-                Open {UPI_APPS.find((a) => a.id === upiApp)?.label} ({formatINR(pendingOrder.totalAmount)})
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
-            <p className="mt-1.5 text-[11px] text-[#64748B]">
-              If your app does not open automatically, scan the QR code below or copy the UPI ID.
-            </p>
-          </div>
-
-          {/* QR Code & Copy UPI ID */}
+          {/* Dynamic QR Code, UPI ID & Exact Amount */}
           <div className="flex flex-col items-center gap-5 rounded-2xl border border-[#E5E7EB] bg-[#F4F6FA] p-5 sm:flex-row">
             {qrDataUrl ? (
               /* eslint-disable-next-line @next/next/no-img-element */
@@ -630,32 +567,60 @@ export default function CheckoutPage() {
                 <QrCode className="h-10 w-10 text-[#64748B]" />
               </div>
             )}
-            <div className="space-y-2.5 text-center sm:text-left">
+            <div className="flex-1 space-y-3 text-center sm:text-left">
               <p className="text-xs font-semibold text-[#64748B]">
                 Merchant Name: <span className="text-[#111827]">{upiName}</span>
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                <code className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 font-mono text-sm font-semibold text-[#111827]">
-                  {upiId}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => handleCopyUpi(upiId)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
-                >
-                  {copiedUpi ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy UPI ID
-                    </>
-                  )}
-                </button>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  <code className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 font-mono text-sm font-semibold text-[#111827]">
+                    {upiId}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyUpi(upiId)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
+                  >
+                    {copiedUpi ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy UPI ID
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  <span className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-sm font-bold text-[#111827]">
+                    Amount: {formatINR(pendingOrder.totalAmount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyAmount(pendingOrder.totalAmount)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer"
+                  >
+                    {copiedAmount ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Amount
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
+              <p className="text-xs text-[#64748B]">
+                Scan the QR code or copy the UPI ID and exact amount into any UPI app, then upload your payment screenshot below.
+              </p>
               {settings?.paymentInstructions && (
                 <p className="text-xs text-[#64748B]">
                   {settings.paymentInstructions}

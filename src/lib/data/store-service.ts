@@ -3366,7 +3366,7 @@ export async function deleteProductAdmin(productId: string, adminId: string) {
   });
 }
 
-export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "inventory" | "customers" = "all"): Promise<{
+export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "inventory" | "customers" | "products" = "all"): Promise<{
   kpis: {
     totalOrders: number;
     totalSales: number;
@@ -3387,17 +3387,17 @@ export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "i
   auditLogs: AuditLogRecord[];
 }> {
   if (await isDatabaseAvailable()) {
-    const [products, categories, orders, repairs, customizations, users, invTx, auditLogs] =
+    const [products, categories, orders, repairs, customizations, users, invTx, auditLogs, customerOrderStats, customerOrderSpent, customerRepairStats] =
       await Promise.all([
-        scope !== "all" && scope !== "inventory" ? [] : listProducts({ includeInactive: true }),
-        scope !== "all" ? [] : getCategories(),
-        scope !== "all" && scope !== "orders" && scope !== "customers" ? [] : prisma.order.findMany({
+        scope !== "all" && scope !== "inventory" && scope !== "products" ? [] : listProducts({ includeInactive: true }),
+        scope !== "all" && scope !== "products" ? [] : getCategories(),
+        scope !== "all" && scope !== "orders" ? [] : prisma.order.findMany({
           where: { NOT: demoOrder },
           include: { items: true, payment: true, coupon: { select: { code: true } } },
           orderBy: { createdAt: "desc" },
           take: 200,
         }),
-        scope !== "all" && scope !== "repairs" && scope !== "customers" ? [] : prisma.repairBooking.findMany({
+        scope !== "all" && scope !== "repairs" ? [] : prisma.repairBooking.findMany({
           where: { NOT: demoRepair },
           include: {
             statusHistory: { orderBy: { createdAt: "asc" } },
@@ -3435,6 +3435,21 @@ export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "i
           include: { actor: { select: { email: true } } },
           orderBy: { createdAt: "desc" },
           take: 40,
+        }),
+        scope !== "customers" ? [] : prisma.order.groupBy({
+          by: ["userId"],
+          where: { NOT: demoOrder, userId: { not: null } },
+          _count: { _all: true },
+        }),
+        scope !== "customers" ? [] : prisma.order.groupBy({
+          by: ["userId"],
+          where: { NOT: demoOrder, userId: { not: null }, status: { not: "CANCELLED" } },
+          _sum: { totalAmount: true },
+        }),
+        scope !== "customers" ? [] : prisma.repairBooking.groupBy({
+          by: ["userId"],
+          where: { NOT: demoRepair, userId: { not: null } },
+          _count: { _all: true },
         }),
       ]);
 
@@ -3511,25 +3526,47 @@ export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "i
       updatedAt: c.updatedAt.toISOString(),
     }));
 
+    const orderCountMap = new Map<string, number>();
+    const spentMap = new Map<string, number>();
+    const repairCountMap = new Map<string, number>();
+
+    if (scope === "customers") {
+      for (const row of customerOrderStats) {
+        if (row.userId) orderCountMap.set(row.userId, row._count._all);
+      }
+      for (const row of customerOrderSpent) {
+        if (row.userId) spentMap.set(row.userId, Number(row._sum.totalAmount?.toString() || 0));
+      }
+      for (const row of customerRepairStats) {
+        if (row.userId) repairCountMap.set(row.userId, row._count._all);
+      }
+    } else if (scope === "all") {
+      for (const o of mappedOrders) {
+        if (!o.userId) continue;
+        orderCountMap.set(o.userId, (orderCountMap.get(o.userId) || 0) + 1);
+        if (o.status !== "CANCELLED") {
+          spentMap.set(o.userId, (spentMap.get(o.userId) || 0) + o.totalAmount);
+        }
+      }
+      for (const r of mappedRepairs) {
+        if (!r.userId) continue;
+        repairCountMap.set(r.userId, (repairCountMap.get(r.userId) || 0) + 1);
+      }
+    }
+
     const customerUsers = users.filter((u) => u.role.name === "CUSTOMER");
-    const customers = customerUsers.map((u) => {
-      const userOrders = mappedOrders.filter((o) => o.userId === u.id);
-      const userRepairs = mappedRepairs.filter((r) => r.userId === u.id);
-      return {
-        id: u.id,
-        email: u.email,
-        name: u.name,
-        phone: u.phone,
-        role: u.role.name,
-        isActive: u.isActive,
-        createdAt: u.createdAt.toISOString(),
-        orderCount: userOrders.length,
-        repairCount: userRepairs.length,
-        totalSpent: userOrders
-          .filter((o) => o.status !== "CANCELLED")
-          .reduce((sum, o) => sum + o.totalAmount, 0),
-      };
-    });
+    const customers = customerUsers.map((u) => ({
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      phone: u.phone,
+      role: u.role.name,
+      isActive: u.isActive,
+      createdAt: u.createdAt.toISOString(),
+      orderCount: orderCountMap.get(u.id) || 0,
+      repairCount: repairCountMap.get(u.id) || 0,
+      totalSpent: spentMap.get(u.id) || 0,
+    }));
 
     return {
       kpis: {

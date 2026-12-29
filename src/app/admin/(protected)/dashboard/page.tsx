@@ -32,24 +32,32 @@ interface DailySummary {
   estimatedGrossProfit: number | null;
 }
 
+let cachedSummary: { data: DailySummary; ts: number } | null = null;
+const SUMMARY_TTL_MS = 20_000;
+
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const [summary, setSummary] = useState<DailySummary | null>(null);
+  const [summary, setSummary] = useState<DailySummary | null>(() => cachedSummary?.data ?? null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (cachedSummary && Date.now() - cachedSummary.ts < SUMMARY_TTL_MS) {
+      return;
+    }
     const controller = new AbortController();
     fetch("/api/admin/summary", { cache: "no-store", signal: controller.signal })
       .then(async res => {
         if (res.status === 401 || res.status === 403) {
+          cachedSummary = null;
           router.replace("/admin/login");
           return;
         }
         if (!res.ok) throw new Error();
-        const body = await res.json();
+        const body = (await res.json()) as DailySummary;
+        cachedSummary = { data: body, ts: Date.now() };
         if (!controller.signal.aborted) setSummary(body);
       })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+      .catch(() => { if (!controller.signal.aborted && !cachedSummary) setFailed(true); });
     return () => controller.abort();
   }, [router]);
 
