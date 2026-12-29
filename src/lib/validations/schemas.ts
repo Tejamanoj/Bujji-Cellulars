@@ -190,20 +190,35 @@ export const repairBookingSchema = z.object({
 });
 
 export const adminRepairUpdateSchema = z.object({
-  status: z.enum([
-    "BOOKING_RECEIVED",
-    "DEVICE_RECEIVED",
-    "DIAGNOSIS_IN_PROGRESS",
-    "ESTIMATE_PROVIDED",
-    "AWAITING_CUSTOMER_APPROVAL",
-    "REPAIR_IN_PROGRESS",
-    "READY_FOR_PICKUP",
-    "COMPLETED",
-    "CANCELLED",
-  ]),
-  diagnosisNotes: z.string().trim().max(1000).optional(),
+  status: z
+    .enum([
+      "BOOKING_RECEIVED",
+      "DEVICE_RECEIVED",
+      "DIAGNOSIS_IN_PROGRESS",
+      "ESTIMATE_PROVIDED",
+      "AWAITING_CUSTOMER_APPROVAL",
+      "REPAIR_IN_PROGRESS",
+      "READY_FOR_PICKUP",
+      "COMPLETED",
+      "CANCELLED",
+    ])
+    .optional(),
+  diagnosisNotes: z.string().trim().max(1000).optional().nullable(),
+  workPerformed: z.string().trim().max(1500).optional().nullable(),
+  warrantyInfo: z.string().trim().max(400).optional().nullable(),
+  rejectionReason: z.string().trim().max(500).optional().nullable(),
+  expectedCompletionDate: z.string().trim().max(40).optional().nullable(),
   estimatedCost: z.coerce.number().min(0).optional().nullable(),
+  partsCost: z.coerce.number().min(0).optional().nullable(),
+  serviceCharge: z.coerce.number().min(0).optional().nullable(),
+  extraCharge: z.coerce.number().min(0).optional().nullable(),
+  discountAmount: z.coerce.number().min(0).optional().nullable(),
   finalCost: z.coerce.number().min(0).optional().nullable(),
+  paymentRequested: z.boolean().optional(),
+  paymentAction: z
+    .enum(["REQUEST_PAYMENT", "VERIFY_ONLINE_UPI", "REJECT_ONLINE_UPI", "MARK_COLLECTED"])
+    .optional(),
+  paymentRejectionReason: z.string().trim().max(400).optional().nullable(),
   note: z.string().trim().max(300).optional(),
 });
 

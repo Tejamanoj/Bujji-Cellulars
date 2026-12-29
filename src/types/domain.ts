@@ -191,6 +191,33 @@ export interface RepairStatusHistoryRecord {
   id: string;
   status: RepairStatus;
   note?: string | null;
+  createdByUserId?: string | null;
+  createdAt: string;
+}
+
+export type RepairPaymentMethod = "CASH" | "UPI" | "CARD_AT_STORE" | "OTHER";
+export type RepairPaymentKind = "ADVANCE" | "BALANCE" | "FULL" | "REFUND";
+export type RepairPaymentStatus =
+  | "UNPAID"
+  | "PAYMENT_REQUESTED"
+  | "PENDING_VERIFICATION"
+  | "PARTIALLY_PAID"
+  | "PAID"
+  | "REJECTED"
+  | "REFUNDED";
+
+export interface RepairPaymentRecord {
+  id: string;
+  repairId: string;
+  amount: number;
+  method: RepairPaymentMethod;
+  kind: RepairPaymentKind;
+  paymentLocation?: string | null;
+  upiReference?: string | null;
+  proofUrl?: string | null;
+  receiptNumber?: string | null;
+  note?: string | null;
+  recordedByUserId?: string | null;
   createdAt: string;
 }
 
@@ -207,11 +234,31 @@ export interface RepairBookingRecord {
   issueDescription: string;
   imageUrls: string[];
   preferredDate: string;
+  expectedCompletionDate?: string | null;
   status: RepairStatus;
   diagnosisNotes?: string | null;
+  workPerformed?: string | null;
+  warrantyInfo?: string | null;
+  rejectionReason?: string | null;
   estimatedCost?: number | null;
+  partsCost?: number | null;
+  serviceCharge?: number | null;
+  extraCharge?: number | null;
+  discountAmount?: number | null;
   finalCost?: number | null;
   customerApproved: boolean;
+  paymentRequested?: boolean;
+  paymentRequestedAt?: string | null;
+  paymentPreference?: string | null;
+  paymentStatus?: RepairPaymentStatus;
+  upiReference?: string | null;
+  paymentProofUrl?: string | null;
+  paymentSubmittedAt?: string | null;
+  paymentRejectionReason?: string | null;
+  collectedAt?: string | null;
+  paidAmount?: number;
+  remainingBalance?: number;
+  payments?: RepairPaymentRecord[];
   statusHistory: RepairStatusHistoryRecord[];
   createdAt: string;
   updatedAt: string;

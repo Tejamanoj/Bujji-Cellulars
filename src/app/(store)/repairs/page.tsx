@@ -17,6 +17,7 @@ import type { RepairBookingRecord, RepairCategory, RepairStatus } from "@/types/
 import { formatINR } from "@/lib/utilities/cn";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { CustomerMyRepairs } from "@/components/repairs/CustomerMyRepairs";
 
 const REPAIR_CATEGORIES: { value: RepairCategory; label: string }[] = [
   { value: "DISPLAY_REPLACEMENT", label: "Display replacement" },
@@ -201,6 +202,7 @@ function RepairsContent() {
         setCreatedBooking(data.booking);
         setTracked(data.booking);
         setTrackQuery(data.booking.referenceNumber);
+        window.dispatchEvent(new Event("bc-repair-created"));
       }
     } catch {
       setBookingError("Network error submitting booking.");
@@ -572,6 +574,8 @@ function RepairsContent() {
           </div>
         </div>
       </div>
+
+      <CustomerMyRepairs />
     </div>
   );
 }

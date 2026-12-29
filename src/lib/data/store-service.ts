@@ -31,6 +31,8 @@ import type {
   PaymentHistoryEntry,
   ProductRecord,
   RepairBookingRecord,
+  RepairPaymentKind,
+  RepairPaymentMethod,
   StoreSettingsRecord,
   UserSummaryRecord,
 } from "@/types/domain";
@@ -771,7 +773,10 @@ export async function getCustomerAccountData(userId: string) {
       }),
       prisma.repairBooking.findMany({
         where: { userId },
-        include: { statusHistory: { orderBy: { createdAt: "asc" } } },
+        include: {
+          statusHistory: { orderBy: { createdAt: "asc" } },
+          payments: { orderBy: { createdAt: "asc" } },
+        },
         orderBy: { createdAt: "desc" },
       }),
       prisma.customization.findMany({
@@ -850,33 +855,7 @@ export async function getCustomerAccountData(userId: string) {
         createdAt: o.createdAt.toISOString(),
         updatedAt: o.updatedAt.toISOString(),
       })),
-      repairs: repairs.map((r) => ({
-        id: r.id,
-        referenceNumber: r.referenceNumber,
-        userId: r.userId,
-        customerName: r.customerName,
-        customerPhone: r.customerPhone,
-        customerEmail: r.customerEmail,
-        mobileBrand: r.mobileBrand,
-        deviceModel: r.deviceModel,
-        repairCategory: r.repairCategory,
-        issueDescription: r.issueDescription,
-        imageUrls: (r.imageUrls as string[]) || [],
-        preferredDate: r.preferredDate.toISOString().split("T")[0],
-        status: r.status,
-        diagnosisNotes: r.diagnosisNotes,
-        estimatedCost: r.estimatedCost ? Number(r.estimatedCost.toString()) : null,
-        finalCost: r.finalCost ? Number(r.finalCost.toString()) : null,
-        customerApproved: r.customerApproved,
-        statusHistory: r.statusHistory.map((h) => ({
-          id: h.id,
-          status: h.status,
-          note: h.note,
-          createdAt: h.createdAt.toISOString(),
-        })),
-        createdAt: r.createdAt.toISOString(),
-        updatedAt: r.updatedAt.toISOString(),
-      })),
+      repairs: repairs.map(mapRepairRecord),
       customizations: customizations.map((c) => ({
         id: c.id,
         userId: c.userId,
@@ -2567,81 +2546,515 @@ export async function lookupRepairTracking(query: string, userId: string, sessio
   };
 }
 
+type RepairRowWithRelations = {
+  id: string;
+  referenceNumber: string;
+  userId: string | null;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string | null;
+  mobileBrand: string;
+  deviceModel: string;
+  repairCategory: RepairCategory;
+  issueDescription: string;
+  imageUrls: unknown;
+  preferredDate: Date;
+  expectedCompletionDate: Date | null;
+  status: RepairStatus;
+  diagnosisNotes: string | null;
+  workPerformed: string | null;
+  warrantyInfo: string | null;
+  rejectionReason: string | null;
+  estimatedCost: { toString(): string } | null;
+  partsCost: { toString(): string } | null;
+  serviceCharge: { toString(): string } | null;
+  extraCharge: { toString(): string } | null;
+  discountAmount: { toString(): string } | null;
+  finalCost: { toString(): string } | null;
+  advancePaid: { toString(): string };
+  balancePaid: { toString(): string };
+  customerApproved: boolean;
+  paymentRequested: boolean;
+  paymentRequestedAt: Date | null;
+  paymentPreference: string | null;
+  paymentStatus: string;
+  upiReference: string | null;
+  paymentProofUrl: string | null;
+  paymentSubmittedAt: Date | null;
+  paymentRejectionReason: string | null;
+  collectedAt: Date | null;
+  statusHistory: Array<{
+    id: string;
+    status: RepairStatus;
+    note: string | null;
+    updatedById: string | null;
+    createdAt: Date;
+  }>;
+  payments?: Array<{
+    id: string;
+    repairBookingId: string;
+    amount: { toString(): string };
+    method: string;
+    kind: string;
+    paymentLocation: string | null;
+    upiReference: string | null;
+    proofUrl: string | null;
+    receiptNumber: string | null;
+    note: string | null;
+    recordedById: string | null;
+    createdAt: Date;
+  }>;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function mapRepairRecord(r: RepairRowWithRelations): RepairBookingRecord {
+  const payments = (r.payments || []).map((p) => ({
+    id: p.id,
+    repairId: p.repairBookingId,
+    amount: Number(p.amount.toString()),
+    method: (p.method as RepairPaymentMethod) || "OTHER",
+    kind: (p.kind as RepairPaymentKind) || "BALANCE",
+    paymentLocation: p.paymentLocation,
+    upiReference: p.upiReference,
+    proofUrl: p.proofUrl,
+    receiptNumber: p.receiptNumber,
+    note: p.note,
+    recordedByUserId: p.recordedById,
+    createdAt: p.createdAt.toISOString(),
+  }));
+
+  const advanceAndBalance = payments
+    .filter((p) => p.kind === "ADVANCE" || p.kind === "BALANCE")
+    .reduce((sum, p) => sum + p.amount, 0);
+  const refunded = payments
+    .filter((p) => p.kind === "REFUND")
+    .reduce((sum, p) => sum + p.amount, 0);
+  const legacyPaid = Number(r.advancePaid?.toString() || 0) + Number(r.balancePaid?.toString() || 0);
+  const paidAmount = payments.length > 0 ? Math.max(0, advanceAndBalance - refunded) : legacyPaid;
+  const finalCost = r.finalCost != null ? Number(r.finalCost.toString()) : null;
+  const estimatedCost = r.estimatedCost != null ? Number(r.estimatedCost.toString()) : null;
+  const targetTotal = finalCost ?? estimatedCost ?? 0;
+  const remainingBalance = Math.max(0, targetTotal - paidAmount);
+
+  return {
+    id: r.id,
+    referenceNumber: r.referenceNumber,
+    userId: r.userId,
+    customerName: r.customerName,
+    customerPhone: r.customerPhone,
+    customerEmail: r.customerEmail,
+    mobileBrand: r.mobileBrand,
+    deviceModel: r.deviceModel,
+    repairCategory: r.repairCategory,
+    issueDescription: r.issueDescription,
+    imageUrls: (r.imageUrls as string[]) || [],
+    preferredDate: r.preferredDate.toISOString().split("T")[0],
+    expectedCompletionDate: r.expectedCompletionDate
+      ? r.expectedCompletionDate.toISOString().split("T")[0]
+      : null,
+    status: r.status,
+    diagnosisNotes: r.diagnosisNotes,
+    workPerformed: r.workPerformed,
+    warrantyInfo: r.warrantyInfo,
+    rejectionReason: r.rejectionReason,
+    estimatedCost,
+    partsCost: r.partsCost != null ? Number(r.partsCost.toString()) : null,
+    serviceCharge: r.serviceCharge != null ? Number(r.serviceCharge.toString()) : null,
+    extraCharge: r.extraCharge != null ? Number(r.extraCharge.toString()) : null,
+    discountAmount: r.discountAmount != null ? Number(r.discountAmount.toString()) : null,
+    finalCost,
+    customerApproved: r.customerApproved,
+    paymentRequested: r.paymentRequested,
+    paymentRequestedAt: r.paymentRequestedAt?.toISOString() || null,
+    paymentPreference: r.paymentPreference,
+    paymentStatus: (r.paymentStatus as RepairBookingRecord["paymentStatus"]) || "UNPAID",
+    upiReference: r.upiReference,
+    paymentProofUrl: r.paymentProofUrl,
+    paymentSubmittedAt: r.paymentSubmittedAt?.toISOString() || null,
+    paymentRejectionReason: r.paymentRejectionReason,
+    collectedAt: r.collectedAt?.toISOString() || null,
+    paidAmount,
+    remainingBalance,
+    payments,
+    statusHistory: r.statusHistory.map((h) => ({
+      id: h.id,
+      status: h.status,
+      note: h.note,
+      createdByUserId: h.updatedById,
+      createdAt: h.createdAt.toISOString(),
+    })),
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+  };
+}
+
+export async function getCustomerRepairs(userId: string): Promise<RepairBookingRecord[]> {
+  if (!(await isDatabaseAvailable())) {
+    const db = await readLocalStore();
+    return db.repairs.filter((r) => r.userId === userId);
+  }
+  const rows = await prisma.repairBooking.findMany({
+    where: { userId },
+    include: {
+      statusHistory: { orderBy: { createdAt: "asc" } },
+      payments: { orderBy: { createdAt: "asc" } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map(mapRepairRecord);
+}
+
+export async function submitCustomerRepairPaymentProof(
+  userId: string,
+  repairId: string,
+  input: {
+    mode: "ONLINE_UPI" | "PAY_AT_STORE";
+    screenshotUrl?: string;
+    upiReference?: string;
+  }
+) {
+  if (!(await isDatabaseAvailable())) {
+    throw new HttpError("Database unavailable. Please try again shortly.", 503);
+  }
+
+  const normalizedUtr = input.upiReference ? normalizeUpiReference(input.upiReference) : null;
+  if (input.mode === "ONLINE_UPI" && (!input.screenshotUrl || !input.screenshotUrl.startsWith("/api/uploads/asset/"))) {
+    throw new HttpError("Please upload a valid payment screenshot.", 400);
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "RepairBooking" WHERE "id" = ${repairId} FOR UPDATE`;
+    const booking = await tx.repairBooking.findUnique({
+      where: { id: repairId },
+      include: { payments: true },
+    });
+    if (!booking || booking.userId !== userId) {
+      throw new HttpError("Repair booking not found.", 404);
+    }
+    if (booking.status === "CANCELLED") {
+      throw new HttpError("Cannot submit payment for a cancelled repair.", 409);
+    }
+    if (booking.paymentStatus === "PAID") {
+      throw new HttpError("This repair is already marked as paid.", 409);
+    }
+
+    if (input.mode === "PAY_AT_STORE") {
+      const updated = await tx.repairBooking.update({
+        where: { id: repairId },
+        data: {
+          paymentPreference: "PAY_AT_STORE",
+          paymentRejectionReason: null,
+          statusHistory: {
+            create: {
+              status: booking.status,
+              note: "Customer selected Pay at Store",
+              updatedById: userId,
+            },
+          },
+        },
+        include: {
+          statusHistory: { orderBy: { createdAt: "asc" } },
+          payments: { orderBy: { createdAt: "asc" } },
+        },
+      });
+      return mapRepairRecord(updated);
+    }
+
+    if (normalizedUtr) {
+      const dupPayment = await tx.repairPayment.findFirst({
+        where: { upiReference: normalizedUtr },
+        select: { id: true },
+      });
+      const dupBooking = await tx.repairBooking.findFirst({
+        where: { upiReference: normalizedUtr, id: { not: repairId }, paymentStatus: { in: ["PENDING_VERIFICATION", "PAID"] } },
+        select: { id: true },
+      });
+      if (dupPayment || dupBooking) {
+        throw new HttpError("This UTR / transaction reference is already used by another payment.", 409);
+      }
+    }
+
+    const updated = await tx.repairBooking.update({
+      where: { id: repairId },
+      data: {
+        paymentPreference: "ONLINE_UPI",
+        paymentStatus: "PENDING_VERIFICATION",
+        paymentProofUrl: input.screenshotUrl!,
+        upiReference: normalizedUtr,
+        paymentSubmittedAt: new Date(),
+        paymentRejectionReason: null,
+        statusHistory: {
+          create: {
+            status: booking.status,
+            note: "Customer submitted online UPI payment proof for verification",
+            updatedById: userId,
+          },
+        },
+      },
+      include: {
+        statusHistory: { orderBy: { createdAt: "asc" } },
+        payments: { orderBy: { createdAt: "asc" } },
+      },
+    });
+    return mapRepairRecord(updated);
+  });
+
+  if (input.mode === "ONLINE_UPI") {
+    void emitAdminNotification({
+      category: "PAYMENT_PROOF",
+      title: "Repair UPI proof submitted",
+      message: `${result.referenceNumber} (${result.mobileBrand} ${result.deviceModel}) submitted online UPI payment proof.`,
+      genericTitle: "Repair UPI Proof Submitted",
+      genericBody: "A customer uploaded a repair UPI payment proof. Sign in to verify.",
+      targetUrl: "/admin/repairs",
+      referenceId: result.referenceNumber,
+      dedupeKey: `repair-proof-${result.id}-${result.paymentSubmittedAt || Date.now()}`,
+    });
+  }
+
+  return result;
+}
+
 export async function updateRepairAdmin(
   repairId: string,
   input: {
-    status: RepairBookingRecord["status"];
-    diagnosisNotes?: string;
+    status?: RepairBookingRecord["status"];
+    diagnosisNotes?: string | null;
+    workPerformed?: string | null;
+    warrantyInfo?: string | null;
+    rejectionReason?: string | null;
+    expectedCompletionDate?: string | null;
     estimatedCost?: number | null;
+    partsCost?: number | null;
+    serviceCharge?: number | null;
+    extraCharge?: number | null;
+    discountAmount?: number | null;
     finalCost?: number | null;
+    paymentRequested?: boolean;
+    paymentAction?: "REQUEST_PAYMENT" | "VERIFY_ONLINE_UPI" | "REJECT_ONLINE_UPI" | "MARK_COLLECTED";
+    paymentRejectionReason?: string | null;
     note?: string;
   },
   adminId: string
 ) {
   if (await isDatabaseAvailable()) {
     const saved = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "RepairBooking" WHERE "id" = ${repairId} FOR UPDATE`;
+      const current = await tx.repairBooking.findUnique({
+        where: { id: repairId },
+        include: { payments: true },
+      });
+      if (!current) {
+        throw new HttpError("Repair booking not found.", 404);
+      }
+
+      const nextStatus = (input.status ?? current.status) as RepairStatus;
+      const partsCost = input.partsCost !== undefined ? input.partsCost : (current.partsCost ? Number(current.partsCost.toString()) : null);
+      const serviceCharge = input.serviceCharge !== undefined ? input.serviceCharge : (current.serviceCharge ? Number(current.serviceCharge.toString()) : null);
+      const extraCharge = input.extraCharge !== undefined ? input.extraCharge : (current.extraCharge ? Number(current.extraCharge.toString()) : null);
+      const discountAmount = input.discountAmount !== undefined ? input.discountAmount : (current.discountAmount ? Number(current.discountAmount.toString()) : null);
+
+      const hasBreakdown =
+        input.partsCost !== undefined ||
+        input.serviceCharge !== undefined ||
+        input.extraCharge !== undefined ||
+        input.discountAmount !== undefined;
+
+      const computedTotal = hasBreakdown
+        ? Math.max(0, (partsCost || 0) + (serviceCharge || 0) + (extraCharge || 0) - (discountAmount || 0))
+        : undefined;
+
+      const nextFinalCost = input.finalCost !== undefined
+        ? input.finalCost
+        : computedTotal !== undefined
+          ? computedTotal
+          : (current.finalCost ? Number(current.finalCost.toString()) : null);
+
+      let nextPaymentStatus = current.paymentStatus;
+      let nextPaymentRequested = input.paymentRequested ?? current.paymentRequested;
+      let nextPaymentRequestedAt = current.paymentRequestedAt;
+      let nextPaymentRejectionReason = input.paymentRejectionReason !== undefined
+        ? input.paymentRejectionReason
+        : current.paymentRejectionReason;
+      let nextCollectedAt = current.collectedAt;
+      let nextDeliveredAt = current.deliveredAt;
+
+      if (input.paymentAction === "REQUEST_PAYMENT") {
+        if (nextFinalCost == null || nextFinalCost <= 0) {
+          throw new HttpError("Enter a valid final repair amount before requesting payment.", 400);
+        }
+        nextPaymentRequested = true;
+        nextPaymentRequestedAt = new Date();
+        if (nextPaymentStatus === "UNPAID" || nextPaymentStatus === "REJECTED") {
+          nextPaymentStatus = "PAYMENT_REQUESTED";
+        }
+      }
+
+      if (input.paymentAction === "VERIFY_ONLINE_UPI") {
+        if (current.paymentStatus !== "PENDING_VERIFICATION" || !current.paymentProofUrl) {
+          throw new HttpError("No pending online UPI payment proof to verify.", 409);
+        }
+        const paidSoFar = current.payments
+          .filter((p) => p.kind === "ADVANCE" || p.kind === "BALANCE")
+          .reduce((s, p) => s + Number(p.amount.toString()), 0) -
+          current.payments
+            .filter((p) => p.kind === "REFUND")
+            .reduce((s, p) => s + Number(p.amount.toString()), 0);
+        const due = Math.max(0, (nextFinalCost ?? 0) - paidSoFar);
+        if (due <= 0) {
+          throw new HttpError("No remaining balance is due on this repair.", 409);
+        }
+
+        const idempotencyKey = `repair-upi-${repairId}-${current.paymentSubmittedAt ? current.paymentSubmittedAt.getTime() : Date.now()}`;
+        const existingPay = await tx.repairPayment.findUnique({ where: { idempotencyKey } });
+        if (!existingPay) {
+          await tx.repairPayment.create({
+            data: {
+              repairBookingId: repairId,
+              idempotencyKey,
+              amount: due,
+              method: "UPI",
+              kind: paidSoFar > 0 ? "BALANCE" : "ADVANCE",
+              paymentLocation: "ONLINE",
+              upiReference: current.upiReference,
+              proofUrl: current.paymentProofUrl,
+              receiptNumber: `RR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+              note: "Verified online UPI payment",
+              recordedById: adminId,
+            },
+          });
+        }
+        const updatedPays = await tx.repairPayment.findMany({ where: { repairBookingId: repairId } });
+        const advancePaid = updatedPays.filter((p) => p.kind === "ADVANCE").reduce((s, p) => s + Number(p.amount.toString()), 0);
+        const balancePaid = updatedPays.filter((p) => p.kind === "BALANCE").reduce((s, p) => s + Number(p.amount.toString()), 0);
+        await tx.repairBooking.update({ where: { id: repairId }, data: { advancePaid, balancePaid } });
+        nextPaymentStatus = "PAID";
+        nextPaymentRejectionReason = null;
+      }
+
+      if (input.paymentAction === "REJECT_ONLINE_UPI") {
+        if (!input.paymentRejectionReason?.trim()) {
+          throw new HttpError("Please provide a reason for rejecting the payment proof.", 400);
+        }
+        nextPaymentStatus = "REJECTED";
+        nextPaymentRejectionReason = input.paymentRejectionReason.trim();
+      }
+
+      if (input.paymentAction === "MARK_COLLECTED" || (nextStatus === "COMPLETED" && current.status !== "COMPLETED")) {
+        const now = new Date();
+        nextCollectedAt = now;
+        nextDeliveredAt = now;
+      }
+
+      const historyNote =
+        input.note?.trim() ||
+        (input.paymentAction === "REQUEST_PAYMENT"
+          ? `Payment requested: ₹${nextFinalCost}`
+          : input.paymentAction === "VERIFY_ONLINE_UPI"
+            ? "Online UPI payment verified"
+            : input.paymentAction === "REJECT_ONLINE_UPI"
+              ? `Payment proof rejected: ${nextPaymentRejectionReason}`
+              : input.paymentAction === "MARK_COLLECTED"
+                ? "Device collected by customer"
+                : `Updated to ${nextStatus.replace(/_/g, " ")}`);
+
       const updated = await tx.repairBooking.update({
         where: { id: repairId },
         data: {
-          status: input.status as RepairStatus,
-          diagnosisNotes: input.diagnosisNotes,
-          estimatedCost: input.estimatedCost ?? undefined,
-          finalCost: input.finalCost ?? undefined,
+          status: nextStatus,
+          diagnosisNotes: input.diagnosisNotes !== undefined ? input.diagnosisNotes : undefined,
+          workPerformed: input.workPerformed !== undefined ? input.workPerformed : undefined,
+          warrantyInfo: input.warrantyInfo !== undefined ? input.warrantyInfo : undefined,
+          rejectionReason: input.rejectionReason !== undefined ? input.rejectionReason : undefined,
+          expectedCompletionDate:
+            input.expectedCompletionDate === undefined
+              ? undefined
+              : input.expectedCompletionDate
+                ? new Date(input.expectedCompletionDate)
+                : null,
+          estimatedCost: input.estimatedCost !== undefined ? input.estimatedCost : undefined,
+          partsCost: input.partsCost !== undefined ? input.partsCost : undefined,
+          serviceCharge: input.serviceCharge !== undefined ? input.serviceCharge : undefined,
+          extraCharge: input.extraCharge !== undefined ? input.extraCharge : undefined,
+          discountAmount: input.discountAmount !== undefined ? input.discountAmount : undefined,
+          finalCost: nextFinalCost !== undefined ? nextFinalCost : undefined,
+          paymentRequested: nextPaymentRequested,
+          paymentRequestedAt: nextPaymentRequestedAt,
+          paymentStatus: nextPaymentStatus,
+          paymentRejectionReason: nextPaymentRejectionReason,
+          collectedAt: nextCollectedAt,
+          deliveredAt: nextDeliveredAt,
           statusHistory: {
             create: {
-              status: input.status as RepairStatus,
-              note: input.note || `Updated to ${input.status.replace(/_/g, " ")}`,
+              status: nextStatus,
+              note: historyNote,
               updatedById: adminId,
             },
           },
         },
+        include: {
+          statusHistory: { orderBy: { createdAt: "asc" } },
+          payments: { orderBy: { createdAt: "asc" } },
+        },
       });
+
       await tx.auditLog.create({
         data: {
           actorId: adminId,
-          action: "REPAIR_UPDATED",
+          action: input.paymentAction ? `REPAIR_${input.paymentAction}` : "REPAIR_UPDATED",
           entityType: "RepairBooking",
           entityId: repairId,
-          details: { status: input.status, estimatedCost: input.estimatedCost },
+          details: {
+            status: nextStatus,
+            estimatedCost: input.estimatedCost,
+            finalCost: nextFinalCost,
+            paymentStatus: nextPaymentStatus,
+          },
         },
       });
-      return updated;
+
+      return { updated, prevStatus: current.status, prevEstimate: current.estimatedCost };
     });
-    if (saved.status === "READY_FOR_PICKUP") notifyCustomer("REPAIR_READY", saved.id);
-    if (saved.status === "COMPLETED") notifyCustomer("COMPLETED", saved.id);
-    return saved;
+
+    const { updated, prevStatus, prevEstimate } = saved;
+    const stamp = Date.now().toString();
+    if (input.paymentAction === "REQUEST_PAYMENT") {
+      notifyCustomer("PAYMENT_REQUESTED", updated.id, stamp);
+    } else if (input.paymentAction === "VERIFY_ONLINE_UPI") {
+      notifyCustomer("REPAIR_PAYMENT_VERIFIED", updated.id, stamp);
+    } else if (input.paymentAction === "REJECT_ONLINE_UPI") {
+      notifyCustomer("REPAIR_PAYMENT_REJECTED", updated.id, stamp);
+    } else if (input.paymentAction === "MARK_COLLECTED" || (updated.status === "COMPLETED" && prevStatus !== "COMPLETED")) {
+      notifyCustomer("DEVICE_COLLECTED", updated.id);
+    } else if (updated.status !== prevStatus) {
+      if (updated.status === "DEVICE_RECEIVED") notifyCustomer("DEVICE_RECEIVED", updated.id);
+      else if (updated.status === "AWAITING_CUSTOMER_APPROVAL" || updated.status === "ESTIMATE_PROVIDED") notifyCustomer("ESTIMATE_UPDATED", updated.id, stamp);
+      else if (updated.status === "REPAIR_IN_PROGRESS") notifyCustomer("REPAIR_ACCEPTED", updated.id);
+      else if (updated.status === "READY_FOR_PICKUP") notifyCustomer("REPAIR_READY", updated.id);
+      else if (updated.status === "CANCELLED") notifyCustomer("REPAIR_REJECTED", updated.id);
+    } else if (input.estimatedCost !== undefined && String(input.estimatedCost) !== String(prevEstimate ?? "")) {
+      notifyCustomer("ESTIMATE_UPDATED", updated.id, stamp);
+    }
+
+    return mapRepairRecord(updated);
   }
 
   return mutateLocalStore((db) => {
     const repair = db.repairs.find((r) => r.id === repairId);
     if (!repair) throw new Error("Repair booking not found.");
     const now = new Date().toISOString();
-    repair.status = input.status;
-    if (typeof input.diagnosisNotes === "string") {
-      repair.diagnosisNotes = input.diagnosisNotes;
-    }
-    if (input.estimatedCost !== undefined) {
-      repair.estimatedCost = input.estimatedCost;
-    }
-    if (input.finalCost !== undefined) {
-      repair.finalCost = input.finalCost;
-    }
+    if (input.status) repair.status = input.status;
+    if (typeof input.diagnosisNotes === "string") repair.diagnosisNotes = input.diagnosisNotes;
+    if (input.estimatedCost !== undefined) repair.estimatedCost = input.estimatedCost;
+    if (input.finalCost !== undefined) repair.finalCost = input.finalCost;
     repair.statusHistory.push({
       id: `rh-${crypto.randomUUID().slice(0, 6)}`,
-      status: input.status,
-      note: input.note || `Updated to ${input.status.replace(/_/g, " ")}`,
+      status: repair.status,
+      note: input.note || `Updated to ${repair.status.replace(/_/g, " ")}`,
       createdAt: now,
     });
     repair.updatedAt = now;
-    db.auditLogs.unshift({
-      id: `aud-${crypto.randomUUID().slice(0, 8)}`,
-      actorId: adminId,
-      action: "REPAIR_UPDATED",
-      entityType: "RepairBooking",
-      entityId: repairId,
-      details: { status: input.status, estimatedCost: input.estimatedCost },
-      createdAt: now,
-    });
     return repair;
   });
 }
@@ -2986,7 +3399,10 @@ export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "i
         }),
         scope !== "all" && scope !== "repairs" && scope !== "customers" ? [] : prisma.repairBooking.findMany({
           where: { NOT: demoRepair },
-          include: { statusHistory: { orderBy: { createdAt: "asc" } } },
+          include: {
+            statusHistory: { orderBy: { createdAt: "asc" } },
+            payments: { orderBy: { createdAt: "asc" } },
+          },
           orderBy: { createdAt: "desc" },
           take: 200,
         }),
@@ -3067,33 +3483,7 @@ export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "i
       updatedAt: o.updatedAt.toISOString(),
     }));
 
-    const mappedRepairs: RepairBookingRecord[] = repairs.map((r) => ({
-      id: r.id,
-      referenceNumber: r.referenceNumber,
-      userId: r.userId,
-      customerName: r.customerName,
-      customerPhone: r.customerPhone,
-      customerEmail: r.customerEmail,
-      mobileBrand: r.mobileBrand,
-      deviceModel: r.deviceModel,
-      repairCategory: r.repairCategory,
-      issueDescription: r.issueDescription,
-      imageUrls: (r.imageUrls as string[]) || [],
-      preferredDate: r.preferredDate.toISOString().split("T")[0],
-      status: r.status,
-      diagnosisNotes: r.diagnosisNotes,
-      estimatedCost: r.estimatedCost ? Number(r.estimatedCost.toString()) : null,
-      finalCost: r.finalCost ? Number(r.finalCost.toString()) : null,
-      customerApproved: r.customerApproved,
-      statusHistory: r.statusHistory.map((h) => ({
-        id: h.id,
-        status: h.status,
-        note: h.note,
-        createdAt: h.createdAt.toISOString(),
-      })),
-      createdAt: r.createdAt.toISOString(),
-      updatedAt: r.updatedAt.toISOString(),
-    }));
+    const mappedRepairs: RepairBookingRecord[] = repairs.map(mapRepairRecord);
 
     const mappedCustomizations: CustomizationRecord[] = customizations.map((c) => ({
       id: c.id,

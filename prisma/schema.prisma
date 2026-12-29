@@ -439,6 +439,23 @@ model RepairBooking {
   source           String                @default("ONLINE")
   advancePaid      Decimal               @default(0) @db.Decimal(12, 2)
   balancePaid      Decimal               @default(0) @db.Decimal(12, 2)
+  expectedCompletionDate DateTime?
+  workPerformed    String?
+  warrantyInfo     String?
+  rejectionReason  String?
+  partsCost        Decimal?              @db.Decimal(12, 2)
+  serviceCharge    Decimal?              @db.Decimal(12, 2)
+  extraCharge      Decimal?              @db.Decimal(12, 2)
+  discountAmount   Decimal?              @db.Decimal(12, 2)
+  paymentRequested Boolean               @default(false)
+  paymentRequestedAt DateTime?
+  paymentPreference String?
+  paymentStatus    String                @default("UNPAID")
+  upiReference     String?
+  paymentProofUrl  String?
+  paymentSubmittedAt DateTime?
+  paymentRejectionReason String?
+  collectedAt      DateTime?
   deliveredAt      DateTime?
   customerApproved Boolean               @default(false)
   statusHistory    RepairStatusHistory[]
@@ -696,8 +713,12 @@ model RepairPayment {
   repairBooking   RepairBooking @relation(fields: [repairBookingId], references: [id], onDelete: Restrict)
   idempotencyKey  String?       @unique
   amount          Decimal       @db.Decimal(12, 2)
-  method          String        // CASH | UPI | CARD_AT_STORE
+  method          String        // CASH | UPI | CARD_AT_STORE | OTHER
+  paymentLocation String        @default("AT_STORE") // ONLINE | AT_STORE
   kind            String        // ADVANCE | BALANCE | REFUND
+  upiReference    String?
+  proofUrl        String?
+  receiptNumber   String?
   note            String?
   recordedById    String?
   createdAt       DateTime      @default(now())

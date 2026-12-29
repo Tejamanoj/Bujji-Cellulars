@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Bell, CheckCheck } from "lucide-react";
 import {
   formatIstDateTime,
@@ -43,12 +44,35 @@ function playSoftChime() {
 }
 
 export function AdminNotificationBell() {
-  const [open, setOpen] = useState(false);
+  const [openPath, setOpenPath] = useState<string | null>(null);
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const prevUnreadRef = useRef<number | null>(null);
   const lastPollTsRef = useRef<number>(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  const open = openPath === pathname;
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpenPath(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenPath(null);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
 
   const loadNotifications = useCallback(async (force = false) => {
     if (document.visibilityState === "hidden") return;
@@ -139,10 +163,10 @@ export function AdminNotificationBell() {
   };
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpenPath((prev) => (prev === pathname ? null : pathname))}
         aria-label="Admin notifications"
         data-sound={soundEnabled ? "on" : "off"}
         className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111827] transition hover:border-[#2563EB]/40 hover:text-[#2563EB] cursor-pointer"
@@ -185,7 +209,7 @@ export function AdminNotificationBell() {
                   href={n.targetUrl}
                   onClick={() => {
                     if (!n.isRead) void handleMarkRead(n.id);
-                    setOpen(false);
+                    setOpenPath(null);
                   }}
                   className={`block px-4 py-3 transition hover:bg-[#F4F6FA] ${
                     !n.isRead ? "bg-[#EFF6FF]/60" : "bg-white"
@@ -213,7 +237,7 @@ export function AdminNotificationBell() {
           <div className="border-t border-[#E5E7EB] px-4 py-2.5 text-center">
             <Link
               href="/admin/notifications"
-              onClick={() => setOpen(false)}
+              onClick={() => setOpenPath(null)}
               className="text-xs font-semibold text-[#2563EB] hover:underline"
             >
               View full notification history →

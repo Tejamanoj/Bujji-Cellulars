@@ -34,8 +34,20 @@ export default function AdminRepairsPage() {
   const { data, loading, refresh, error: loadError } = useAdminState("repairs");
   const [statusMap, setStatusMap] = useState<Record<string, RepairStatus>>({});
   const [diagMap, setDiagMap] = useState<Record<string, string>>({});
+  const [workMap, setWorkMap] = useState<Record<string, string>>({});
+  const [warrantyMap, setWarrantyMap] = useState<Record<string, string>>({});
+  const [expectedDateMap, setExpectedDateMap] = useState<Record<string, string>>({});
   const [estMap, setEstMap] = useState<Record<string, string>>({});
+  const [partsMap, setPartsMap] = useState<Record<string, string>>({});
+  const [serviceMap, setServiceMap] = useState<Record<string, string>>({});
+  const [extraMap, setExtraMap] = useState<Record<string, string>>({});
+  const [discountMap, setDiscountMap] = useState<Record<string, string>>({});
   const [finalMap, setFinalMap] = useState<Record<string, string>>({});
+  const [rejectReasonMap, setRejectReasonMap] = useState<Record<string, string>>({});
+  const [filterTab, setFilterTab] = useState<
+    "ALL" | "NEW" | "ONGOING" | "READY" | "PENDING_PAY" | "COMPLETED"
+  >("ALL");
+  const [expandedHistory, setExpandedHistory] = useState<Record<string, boolean>>({});
   const [message, setMessage] = useState("");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [showWalkIn, setShowWalkIn] = useState(false);
@@ -51,7 +63,7 @@ export default function AdminRepairsPage() {
     advanceMethod: "CASH" as "CASH" | "UPI" | "CARD_AT_STORE",
   });
   const [payAmountMap, setPayAmountMap] = useState<Record<string, string>>({});
-  const [payMethodMap, setPayMethodMap] = useState<Record<string, "CASH" | "UPI" | "CARD_AT_STORE">>({});
+  const [payMethodMap, setPayMethodMap] = useState<Record<string, "CASH" | "UPI" | "CARD_AT_STORE" | "OTHER">>({});
 
   const walkInKey = useRef("");
   const handleAddWalkIn = async (e: React.FormEvent) => {
@@ -140,21 +152,66 @@ export default function AdminRepairsPage() {
     return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   };
 
-  const handleSave = async (repairId: string, currentStatus: RepairStatus) => {
+  const handleSave = async (
+    repairId: string,
+    currentStatus: RepairStatus,
+    overrides?: {
+      status?: RepairStatus;
+      paymentAction?: "REQUEST_PAYMENT" | "VERIFY_ONLINE_UPI" | "REJECT_ONLINE_UPI" | "MARK_COLLECTED";
+      rejectionReason?: string;
+      paymentRejectionReason?: string;
+      note?: string;
+    }
+  ) => {
     setMessage("");
+    const parts = partsMap[repairId] !== undefined ? Number(partsMap[repairId] || 0) : undefined;
+    const service = serviceMap[repairId] !== undefined ? Number(serviceMap[repairId] || 0) : undefined;
+    const extra = extraMap[repairId] !== undefined ? Number(extraMap[repairId] || 0) : undefined;
+    const discount = discountMap[repairId] !== undefined ? Number(discountMap[repairId] || 0) : undefined;
+    const hasBreakdown =
+      parts !== undefined || service !== undefined || extra !== undefined || discount !== undefined;
+
+    const payload = {
+      status: overrides?.status || statusMap[repairId] || currentStatus,
+      diagnosisNotes: diagMap[repairId],
+      workPerformed: workMap[repairId],
+      warrantyInfo: warrantyMap[repairId],
+      expectedCompletionDate: expectedDateMap[repairId],
+      estimatedCost: estMap[repairId] ? Number(estMap[repairId]) : undefined,
+      partsCost: parts,
+      serviceCharge: service,
+      extraCharge: extra,
+      discountAmount: discount,
+      finalCost: finalMap[repairId]
+        ? Number(finalMap[repairId])
+        : hasBreakdown
+          ? Math.max(0, (parts || 0) + (service || 0) + (extra || 0) - (discount || 0))
+          : undefined,
+      paymentAction: overrides?.paymentAction,
+      rejectionReason: overrides?.rejectionReason,
+      paymentRejectionReason: overrides?.paymentRejectionReason,
+      note: overrides?.note,
+    };
+
     const res = await fetch(`/api/admin/repairs/${repairId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        status: statusMap[repairId] || currentStatus,
-        diagnosisNotes: diagMap[repairId],
-        estimatedCost: estMap[repairId] ? Number(estMap[repairId]) : undefined,
-        finalCost: finalMap[repairId] ? Number(finalMap[repairId]) : undefined,
-      }),
+      body: JSON.stringify(payload),
     });
+    const out = await res.json().catch(() => ({}));
     if (res.ok) {
-      setMessage("Repair booking updated.");
+      setMessage(
+        overrides?.paymentAction === "REQUEST_PAYMENT"
+          ? "Payment requested from customer."
+          : overrides?.paymentAction === "VERIFY_ONLINE_UPI"
+            ? "Online UPI payment verified and recorded."
+            : overrides?.paymentAction === "REJECT_ONLINE_UPI"
+              ? "Payment proof rejected."
+              : "Repair booking updated."
+      );
       await refresh();
+    } else {
+      setMessage(out.error || "Could not update repair booking.");
     }
   };
 
@@ -210,8 +267,68 @@ export default function AdminRepairsPage() {
         </div>
       )}
 
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            { key: "ALL", label: `All (${data.repairs.length})` },
+            {
+              key: "NEW",
+              label: `New Requests (${data.repairs.filter((r) => r.status === "BOOKING_RECEIVED").length})`,
+            },
+            {
+              key: "ONGOING",
+              label: `Ongoing (${data.repairs.filter((r) => !["BOOKING_RECEIVED", "READY_FOR_PICKUP", "COMPLETED", "CANCELLED"].includes(r.status)).length})`,
+            },
+            {
+              key: "READY",
+              label: `Ready for Pickup (${data.repairs.filter((r) => r.status === "READY_FOR_PICKUP").length})`,
+            },
+            {
+              key: "PENDING_PAY",
+              label: `Pending Payments (${data.repairs.filter((r) => r.paymentStatus === "PENDING_VERIFICATION" || r.paymentStatus === "PAYMENT_REQUESTED" || ((r.remainingBalance || 0) > 0 && r.status !== "CANCELLED")).length})`,
+            },
+            {
+              key: "COMPLETED",
+              label: `Completed (${data.repairs.filter((r) => r.status === "COMPLETED" || r.status === "CANCELLED").length})`,
+            },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setFilterTab(t.key)}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              filterTab === t.key
+                ? "bg-[#2563EB] text-white"
+                : "border border-[#E5E7EB] bg-white text-[#64748B] hover:text-[#111827]"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       <div className="space-y-4">
-        {data.repairs.map((repair) => (
+        {data.repairs
+          .filter((repair) => {
+            if (filterTab === "NEW") return repair.status === "BOOKING_RECEIVED";
+            if (filterTab === "ONGOING") {
+              return !["BOOKING_RECEIVED", "READY_FOR_PICKUP", "COMPLETED", "CANCELLED"].includes(repair.status);
+            }
+            if (filterTab === "READY") return repair.status === "READY_FOR_PICKUP";
+            if (filterTab === "PENDING_PAY") {
+              return (
+                repair.paymentStatus === "PENDING_VERIFICATION" ||
+                repair.paymentStatus === "PAYMENT_REQUESTED" ||
+                ((repair.remainingBalance || 0) > 0 && repair.status !== "CANCELLED")
+              );
+            }
+            if (filterTab === "COMPLETED") {
+              return repair.status === "COMPLETED" || repair.status === "CANCELLED";
+            }
+            return true;
+          })
+          .map((repair) => (
           <div
             key={repair.id}
             className="rounded-2xl border border-[#E5E7EB] bg-white p-6 space-y-4"
@@ -319,6 +436,190 @@ export default function AdminRepairsPage() {
               />
             </div>
 
+            {/* Context-Aware Quick Actions */}
+            <div className="flex flex-wrap items-center gap-2">
+              {repair.status === "BOOKING_RECEIVED" && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleSave(repair.id, repair.status, { status: "DEVICE_RECEIVED", note: "Booking accepted and device received" })}
+                  >
+                    Accept & Mark Device Received
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const reason = window.prompt("Reason for rejecting/cancelling this request:");
+                      if (reason) {
+                        void handleSave(repair.id, repair.status, { status: "CANCELLED", rejectionReason: reason, note: `Declined: ${reason}` });
+                      }
+                    }}
+                  >
+                    Decline Request
+                  </Button>
+                </>
+              )}
+              {(repair.status === "DEVICE_RECEIVED" || repair.status === "DIAGNOSIS_IN_PROGRESS" || repair.status === "ESTIMATE_PROVIDED" || repair.status === "AWAITING_CUSTOMER_APPROVAL") && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleSave(repair.id, repair.status, { status: "REPAIR_IN_PROGRESS", note: "Repair work started" })}
+                >
+                  Start Repair
+                </Button>
+              )}
+              {repair.status === "REPAIR_IN_PROGRESS" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleSave(repair.id, repair.status, { status: "READY_FOR_PICKUP", note: "Repair completed, ready for pickup" })}
+                >
+                  Mark Ready for Pickup
+                </Button>
+              )}
+              {repair.status === "READY_FOR_PICKUP" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleSave(repair.id, repair.status, { status: "COMPLETED", paymentAction: "MARK_COLLECTED" })}
+                >
+                  Mark Device Collected
+                </Button>
+              )}
+            </div>
+
+            {/* Work Performed, Warranty, Expected Completion & Cost Breakdown */}
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 sm:grid-cols-3">
+              <input
+                type="text"
+                defaultValue={repair.workPerformed || ""}
+                onChange={(e) => setWorkMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                placeholder="Work performed (e.g. Display replaced)"
+                className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs"
+              />
+              <input
+                type="text"
+                defaultValue={repair.warrantyInfo || ""}
+                onChange={(e) => setWarrantyMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                placeholder="Warranty (e.g. 90 days display warranty)"
+                className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs"
+              />
+              <input
+                type="date"
+                defaultValue={repair.expectedCompletionDate || ""}
+                onChange={(e) => setExpectedDateMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                aria-label="Expected completion date"
+                className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs"
+              />
+              <input
+                type="number"
+                min={0}
+                defaultValue={repair.partsCost ?? ""}
+                onChange={(e) => setPartsMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                placeholder="Parts Cost ₹"
+                className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs"
+              />
+              <input
+                type="number"
+                min={0}
+                defaultValue={repair.serviceCharge ?? ""}
+                onChange={(e) => setServiceMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                placeholder="Service Charge ₹"
+                className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  defaultValue={repair.extraCharge ?? ""}
+                  onChange={(e) => setExtraMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                  placeholder="Extra ₹"
+                  className="h-9 w-1/2 rounded-xl border border-[#E5E7EB] bg-white px-2.5 text-xs"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  defaultValue={repair.discountAmount ?? ""}
+                  onChange={(e) => setDiscountMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                  placeholder="Discount ₹"
+                  className="h-9 w-1/2 rounded-xl border border-[#E5E7EB] bg-white px-2.5 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#111827]">
+                  Payment Status:{" "}
+                  <span className="text-[#2563EB]">{repair.paymentStatus || "UNPAID"}</span>
+                  {" · "}Paid: {formatINR(repair.paidAmount || 0)}
+                  {" · "}Balance: {formatINR(repair.remainingBalance ?? 0)}
+                </span>
+                {repair.status !== "CANCELLED" && (repair.remainingBalance ?? (repair.finalCost ?? 0)) > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleSave(repair.id, repair.status, { paymentAction: "REQUEST_PAYMENT" })}
+                  >
+                    Request Payment from Customer
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Online UPI Payment Proof Verification */}
+            {repair.paymentStatus === "PENDING_VERIFICATION" && repair.paymentProofUrl && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-blue-900">
+                      Customer Submitted Online UPI Proof
+                    </p>
+                    <p className="text-xs text-blue-800">
+                      UTR: {repair.upiReference || "Not provided"} · Balance Due: {formatINR(repair.remainingBalance ?? repair.finalCost ?? 0)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewUrl(repair.paymentProofUrl || null)}
+                    className="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 cursor-pointer"
+                  >
+                    View Screenshot
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleSave(repair.id, repair.status, { paymentAction: "VERIFY_ONLINE_UPI" })}
+                  >
+                    Verify & Record UPI Payment
+                  </Button>
+                  <input
+                    type="text"
+                    value={rejectReasonMap[repair.id] || ""}
+                    onChange={(e) => setRejectReasonMap((p) => ({ ...p, [repair.id]: e.target.value }))}
+                    placeholder="Rejection reason..."
+                    className="h-8 rounded-lg border border-red-200 bg-white px-2.5 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void handleSave(repair.id, repair.status, {
+                        paymentAction: "REJECT_ONLINE_UPI",
+                        paymentRejectionReason: rejectReasonMap[repair.id] || "Screenshot unclear or amount mismatch",
+                      })
+                    }
+                  >
+                    Reject Proof
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <a
                 href={`tel:${repair.customerPhone}`}
@@ -346,12 +647,13 @@ export default function AdminRepairsPage() {
               />
               <select
                 value={payMethodMap[repair.id] || "CASH"}
-                onChange={(e) => setPayMethodMap((p) => ({ ...p, [repair.id]: e.target.value as "CASH" | "UPI" | "CARD_AT_STORE" }))}
+                onChange={(e) => setPayMethodMap((p) => ({ ...p, [repair.id]: e.target.value as "CASH" | "UPI" | "CARD_AT_STORE" | "OTHER" }))}
                 className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-2 text-xs"
               >
-                <option value="CASH">Cash</option>
-                <option value="UPI">UPI</option>
-                <option value="CARD_AT_STORE">Card</option>
+                <option value="CASH">Cash (Store)</option>
+                <option value="UPI">UPI (Store)</option>
+                <option value="CARD_AT_STORE">Card at Store</option>
+                <option value="OTHER">Other</option>
               </select>
               <Button
                 type="button"
@@ -371,12 +673,22 @@ export default function AdminRepairsPage() {
               </Button>
             </div>
 
-            <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-3 text-xs text-[#64748B]">
-              <span>
-                Estimate:{" "}
-                {repair.estimatedCost ? formatINR(repair.estimatedCost) : "—"} |
-                Final: {repair.finalCost ? formatINR(repair.finalCost) : "—"}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] pt-3 text-xs text-[#64748B]">
+              <div className="flex items-center gap-3">
+                <span>
+                  Estimate: {repair.estimatedCost ? formatINR(repair.estimatedCost) : "—"} | Final:{" "}
+                  {repair.finalCost ? formatINR(repair.finalCost) : "—"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedHistory((p) => ({ ...p, [repair.id]: !p[repair.id] }))
+                  }
+                  className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                >
+                  {expandedHistory[repair.id] ? "Hide History" : `History (${repair.statusHistory.length})`}
+                </button>
+              </div>
               <Button
                 size="sm"
                 onClick={() => handleSave(repair.id, repair.status)}
@@ -384,6 +696,36 @@ export default function AdminRepairsPage() {
                 Save Changes
               </Button>
             </div>
+
+            {expandedHistory[repair.id] && (
+              <div className="rounded-xl bg-[#F8FAFC] p-3 text-xs space-y-2 border border-[#E5E7EB]">
+                <p className="font-bold text-[#111827]">Status & Payment History</p>
+                {repair.statusHistory.map((h) => (
+                  <div key={h.id} className="flex justify-between gap-2 text-[#475569]">
+                    <span>
+                      <span className="font-semibold text-[#111827]">{h.status.replace(/_/g, " ")}</span>
+                      {h.note ? ` — ${h.note}` : ""}
+                    </span>
+                    <span className="shrink-0 text-[#64748B]">
+                      {new Date(h.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
+                    </span>
+                  </div>
+                ))}
+                {repair.payments && repair.payments.length > 0 && (
+                  <div className="border-t border-[#E5E7EB] pt-2 space-y-1">
+                    <p className="font-bold text-[#111827]">Recorded Payments</p>
+                    {repair.payments.map((p) => (
+                      <div key={p.id} className="flex justify-between text-[#475569]">
+                        <span>
+                          {p.receiptNumber || "Payment"} · {p.kind} · {p.method} ({p.paymentLocation || "AT_STORE"})
+                        </span>
+                        <span className="font-semibold text-[#111827]">{formatINR(p.amount)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ))}
       </div>

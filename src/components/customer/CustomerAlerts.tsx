@@ -3,7 +3,7 @@
 import { useCart } from "@/components/cart/CartProvider";
 import { Bell, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 type Feed = {
   alerts: { id: string; title: string; reference: string; createdAt: string; readAt: string | null }[];
@@ -57,7 +57,11 @@ export default function CustomerAlerts() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [welcome, setWelcome] = useState(false);
+  const router = useRouter();
   const path = usePathname();
+  useEffect(() => {
+    dialog.current?.close();
+  }, [path]);
   const latest = useRef(0);
   const load = useCallback(async () => {
     const version = ++latest.current;
@@ -137,7 +141,9 @@ export default function CustomerAlerts() {
       {!!data?.unread && <span className="absolute -right-1 -top-1 rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white">{data.unread > 99 ? "99+" : data.unread}</span>}
     </button>
     <dialog ref={dialog} aria-label="Customer notifications"
-      className="fixed inset-0 m-auto max-h-[80dvh] w-[min(92vw,420px)] overflow-auto rounded-2xl bg-white p-5 text-left text-sm text-slate-900 shadow-xl backdrop:bg-slate-900/35">
+      onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}
+      className="fixed inset-0 m-auto max-h-[80dvh] w-[min(92vw,420px)] overflow-auto rounded-2xl bg-white p-0 text-left text-sm text-slate-900 shadow-xl backdrop:bg-slate-900/35">
+      <div className="p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold">{welcome ? "Stay updated with Bujji Cellulars" : "Notifications"}</h2>
         <button type="button" aria-label="Close" className="p-2" onClick={() => dialog.current?.close()}><X size={18} /></button>
@@ -154,11 +160,25 @@ export default function CustomerAlerts() {
       {data && !welcome && <>
         {data.unread > 0 && <button type="button" disabled={busy} className="py-3 text-blue-700" onClick={() => act("read")}>Mark displayed updates as read</button>}
         {!data.alerts.length && <p className="mt-5 text-slate-500">No updates yet.</p>}
-        {data.alerts.map(a => <article key={a.id} className="border-t border-gray-100 py-3">
-          <p className={a.readAt ? "text-slate-600" : "font-bold text-blue-700"}>{a.title}</p>
-          <p className="mt-1 text-xs text-slate-500">{a.reference} · {new Date(a.createdAt).toLocaleString("en-IN")}</p>
-        </article>)}
+        {data.alerts.map(a => (
+          <button
+            key={a.id}
+            type="button"
+            onClick={() => {
+              if (!a.readAt) {
+                void post({ action: "read", ids: [a.id] }).then(() => load());
+              }
+              dialog.current?.close();
+              router.push(a.reference.startsWith("REP-") ? "/repairs#my-repairs" : "/account?alerts=1");
+            }}
+            className="block w-full border-t border-gray-100 py-3 text-left transition hover:bg-slate-50"
+          >
+            <p className={a.readAt ? "text-slate-600" : "font-bold text-blue-700"}>{a.title}</p>
+            <p className="mt-1 text-xs text-slate-500">{a.reference} · {new Date(a.createdAt).toLocaleString("en-IN")}</p>
+          </button>
+        ))}
       </>}
+      </div>
     </dialog>
   </>;
 }
