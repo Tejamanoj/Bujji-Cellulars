@@ -5,6 +5,8 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   FileText,
@@ -50,13 +52,18 @@ function formatIstDate(iso?: string | null) {
   });
 }
 
-function isCompletedRepair(r: RepairBookingRecord) {
+function isCompletedStage(r: RepairBookingRecord) {
   return (
     r.status === "COMPLETED" ||
     r.status === "READY_FOR_PICKUP" ||
-    r.status === "CANCELLED" ||
     (r.finalCost != null && r.finalCost > 0 && Boolean(r.paymentRequested))
   );
+}
+
+function getDueAmount(r: RepairBookingRecord) {
+  const finalAmt = r.finalCost ?? r.estimatedCost ?? 0;
+  const paidAmt = r.paidAmount ?? 0;
+  return r.remainingBalance ?? Math.max(0, finalAmt - paidAmt);
 }
 
 export function CustomerMyRepairs() {
@@ -64,7 +71,7 @@ export function CustomerMyRepairs() {
   const [shop, setShop] = useState<ShopInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [unauth, setUnauth] = useState(false);
-  const [tab, setTab] = useState<"ongoing" | "completed">("ongoing");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [payMode, setPayMode] = useState<"ONLINE_UPI" | "PAY_AT_STORE">("ONLINE_UPI");
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
@@ -121,13 +128,18 @@ export function CustomerMyRepairs() {
     };
   }, [loadRepairs, unauth]);
 
-  const openPaymentPanel = async (repair: RepairBookingRecord, mode: "ONLINE_UPI" | "PAY_AT_STORE") => {
+  const openPaymentPanel = async (
+    repair: RepairBookingRecord,
+    mode: "ONLINE_UPI" | "PAY_AT_STORE"
+  ) => {
     setPayingId(repair.id);
     setPayMode(mode);
     setNotice("");
-    const due = repair.remainingBalance ?? repair.finalCost ?? repair.estimatedCost ?? 0;
+    const due = getDueAmount(repair);
     if (mode === "ONLINE_UPI" && shop?.merchantUpiId && due > 0 && !qrMap[repair.id]) {
-      const upiUrl = `upi://pay?pa=${encodeURIComponent(shop.merchantUpiId)}&pn=${encodeURIComponent(shop.merchantUpiName || "Bujji Cellulars")}&am=${due.toFixed(2)}&tn=${encodeURIComponent(repair.referenceNumber)}&cu=INR`;
+      const upiUrl = `upi://pay?pa=${encodeURIComponent(shop.merchantUpiId)}&pn=${encodeURIComponent(
+        shop.merchantUpiName || "Bujji Cellulars"
+      )}&am=${due.toFixed(2)}&tn=${encodeURIComponent(repair.referenceNumber)}&cu=INR`;
       try {
         const dataUrl = await QRCode.toDataURL(upiUrl, { width: 200, margin: 1 });
         setQrMap((prev) => ({ ...prev, [repair.id]: dataUrl }));
@@ -229,59 +241,50 @@ export function CustomerMyRepairs() {
     URL.revokeObjectURL(url);
   };
 
-  const ongoing = repairs.filter((r) => !isCompletedRepair(r));
-  const completed = repairs.filter(isCompletedRepair);
-  const visible = tab === "ongoing" ? ongoing : completed;
+  // 1. Unpaid completed repairs (top priority)
+  const unpaidCompleted = repairs.filter((r) => {
+    if (r.status === "CANCELLED") return false;
+    if (!isCompletedStage(r)) return false;
+    const due = getDueAmount(r);
+    return r.paymentStatus !== "PAID" && (due > 0 || r.paymentStatus === "PENDING_VERIFICATION");
+  });
+
+  // 2. Ongoing repairs (not yet completed/cancelled and not in payment-requested stage)
+  const ongoing = repairs.filter(
+    (r) => r.status !== "CANCELLED" && !isCompletedStage(r)
+  );
+
+  // 3. Paid & completed (or cancelled) repairs -> Repair History
+  const history = repairs.filter((r) => {
+    if (r.status === "CANCELLED") return true;
+    if (!isCompletedStage(r)) return false;
+    const due = getDueAmount(r);
+    return r.paymentStatus === "PAID" || (due <= 0 && r.paymentStatus !== "PENDING_VERIFICATION");
+  });
 
   return (
-    <section id="my-repairs" className="mt-10 rounded-3xl border border-[#E5E7EB] bg-white p-5 shadow-sm sm:p-8">
-      <div className="flex flex-col gap-4 border-b border-[#E5E7EB] pb-5 sm:flex-row sm:items-center sm:justify-between">
+    <section
+      id="my-repairs"
+      className="mt-10 rounded-3xl border border-[#E5E7EB] bg-white p-5 shadow-sm sm:p-8"
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-            My Repairs
+            Customer Repair Portal
           </p>
-          <h2 className="mt-1 text-2xl font-bold text-[#111827]">
-            Track &amp; Pay for Repairs
-          </h2>
-          <p className="mt-1 text-sm text-[#64748B]">
-            View ongoing repairs, complete UPI or in-store payments, and download receipts.
-          </p>
+          <h2 className="mt-0.5 text-2xl font-bold text-[#111827]">My Repairs</h2>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+        {!unauth && (
           <button
             type="button"
-            onClick={() => setTab("ongoing")}
-            className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${
-              tab === "ongoing"
-                ? "bg-[#2563EB] text-white"
-                : "bg-[#F4F6FA] text-[#64748B] hover:text-[#111827]"
-            }`}
+            onClick={() => void loadRepairs()}
+            aria-label="Refresh repairs"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#64748B] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
           >
-            Ongoing Repairs ({ongoing.length})
+            <RefreshCw className="h-4 w-4" />
+            <span className="hidden sm:inline">Refresh</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setTab("completed")}
-            className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${
-              tab === "completed"
-                ? "bg-[#2563EB] text-white"
-                : "bg-[#F4F6FA] text-[#64748B] hover:text-[#111827]"
-            }`}
-          >
-            Completed Repairs ({completed.length})
-          </button>
-          {!unauth && (
-            <button
-              type="button"
-              onClick={() => void loadRepairs()}
-              aria-label="Refresh repairs"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] text-[#64748B] hover:text-[#2563EB] cursor-pointer"
-            >
-              <RefreshCw className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {notice && (
@@ -293,7 +296,7 @@ export function CustomerMyRepairs() {
       {loading ? (
         <div className="mt-6 space-y-3">
           <div className="h-24 animate-pulse rounded-2xl bg-[#F4F6FA]" />
-          <div className="h-24 animate-pulse rounded-2xl bg-[#F4F6FA]" />
+          <div className="h-20 animate-pulse rounded-2xl bg-[#F4F6FA]" />
         </div>
       ) : unauth ? (
         <div className="mt-6 rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-6 text-center">
@@ -302,7 +305,7 @@ export function CustomerMyRepairs() {
             Sign in to view your repairs
           </h3>
           <p className="mt-1 text-sm text-[#64748B]">
-            Your ongoing repairs, completed repair bills, and payment receipts appear here after signing in.
+            Your ongoing repairs, pending repair payments, and repair receipts appear here after signing in.
           </p>
           <div className="mt-4">
             <Link
@@ -313,352 +316,422 @@ export function CustomerMyRepairs() {
             </Link>
           </div>
         </div>
-      ) : visible.length === 0 ? (
+      ) : repairs.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-[#E5E7EB] bg-[#F8FAFC] p-8 text-center">
           <Wrench className="mx-auto h-8 w-8 text-[#94A3B8]" />
-          <p className="mt-2 text-sm font-semibold text-[#111827]">
-            {tab === "ongoing" ? "No ongoing repairs" : "No completed repairs yet"}
-          </p>
+          <p className="mt-2 text-sm font-semibold text-[#111827]">No repairs yet</p>
           <p className="mt-1 text-xs text-[#64748B]">
-            {tab === "ongoing"
-              ? "Book a repair using the form above whenever your device needs service."
-              : "Completed repairs and payment receipts will appear here automatically."}
+            Book a repair using the form above whenever your device needs service.
           </p>
         </div>
       ) : (
-        <div className="mt-6 space-y-4">
-          {visible.map((repair) => {
-            if (tab === "ongoing") {
-              return (
-                <div
-                  key={repair.id}
-                  className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 sm:p-5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-[#2563EB]">
-                          {repair.referenceNumber}
-                        </span>
-                        <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#1D4ED8]">
-                          Repair Ongoing
-                        </span>
-                      </div>
-                      <h3 className="mt-1.5 text-lg font-bold text-[#111827]">
-                        {repair.mobileBrand} {repair.deviceModel}
-                      </h3>
-                      <p className="mt-1 text-sm text-[#475569]">
-                        <span className="font-semibold text-[#111827]">Issue: </span>
-                        {repair.issueDescription}
-                      </p>
-                    </div>
-                    <p className="text-xs text-[#64748B]">
-                      Booked {formatIstDate(repair.createdAt)}
-                    </p>
-                  </div>
-                </div>
-              );
-            }
+        <div className="mt-6 space-y-6">
+          {/* 1. Unpaid Completed Repairs (Top Priority) */}
+          {unpaidCompleted.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
+                Payment Pending ({unpaidCompleted.length})
+              </h3>
+              {unpaidCompleted.map((repair) => {
+                const pBadge =
+                  PAYMENT_STATUS_BADGE[repair.paymentStatus || "UNPAID"] ||
+                  PAYMENT_STATUS_BADGE.UNPAID;
+                const finalAmt = repair.finalCost ?? repair.estimatedCost ?? 0;
+                const paidAmt = repair.paidAmount ?? 0;
+                const due = getDueAmount(repair);
+                const canPay =
+                  due > 0 &&
+                  repair.paymentStatus !== "PAID" &&
+                  repair.paymentStatus !== "PENDING_VERIFICATION";
 
-            const pBadge =
-              PAYMENT_STATUS_BADGE[repair.paymentStatus || "UNPAID"] ||
-              PAYMENT_STATUS_BADGE.UNPAID;
-            const finalAmt = repair.finalCost ?? repair.estimatedCost ?? 0;
-            const paidAmt = repair.paidAmount ?? 0;
-            const due = repair.remainingBalance ?? Math.max(0, finalAmt - paidAmt);
-            const canPay =
-              repair.status !== "CANCELLED" &&
-              due > 0 &&
-              repair.paymentStatus !== "PAID" &&
-              repair.paymentStatus !== "PENDING_VERIFICATION";
-            const canViewReceipt =
-              repair.paymentStatus === "PAID" ||
-              paidAmt > 0 ||
-              (repair.payments && repair.payments.length > 0);
-
-            return (
-              <div
-                key={repair.id}
-                className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 sm:p-5 space-y-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#2563EB]">
-                        {repair.referenceNumber}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          repair.status === "CANCELLED"
-                            ? "bg-slate-200 text-slate-700"
-                            : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {repair.status === "CANCELLED" ? "Cancelled" : "Repair Completed"}
-                      </span>
-                      {repair.status !== "CANCELLED" && (
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${pBadge.tone}`}
-                        >
-                          {pBadge.label}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="mt-1.5 text-lg font-bold text-[#111827]">
-                      {repair.mobileBrand} {repair.deviceModel}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-[#64748B]">
-                      Completed {formatIstDate(repair.collectedAt || repair.updatedAt)}
-                    </p>
-                  </div>
-                </div>
-
-                {repair.status === "CANCELLED" && repair.rejectionReason ? (
-                  <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-                    <span className="font-bold">Reason: </span>
-                    {repair.rejectionReason}
-                  </div>
-                ) : (
-                  <p className="text-sm text-[#334155]">
-                    <span className="font-semibold text-[#111827]">Work Performed: </span>
-                    {repair.workPerformed || repair.diagnosisNotes || repair.issueDescription}
-                  </p>
-                )}
-
-                {repair.warrantyInfo && (
-                  <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-                    <ShieldCheck className="h-4 w-4 shrink-0" />
-                    <span>Warranty: {repair.warrantyInfo}</span>
-                  </div>
-                )}
-
-                {repair.status !== "CANCELLED" && (
-                  <div className="grid grid-cols-3 gap-3 rounded-xl border border-[#E5E7EB] bg-white p-3.5">
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase text-[#64748B]">
-                        Final Amount
-                      </p>
-                      <p className="text-sm font-bold text-[#111827]">
-                        {formatINR(finalAmt)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase text-[#64748B]">
-                        Paid
-                      </p>
-                      <p className="text-sm font-bold text-emerald-700">
-                        {formatINR(paidAmt)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase text-[#64748B]">
-                        Balance
-                      </p>
-                      <p className="text-sm font-bold text-[#2563EB]">
-                        {formatINR(due)}
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {repair.paymentStatus === "PENDING_VERIFICATION" && (
-                  <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-medium text-blue-900">
-                    Your UPI payment screenshot is submitted and awaiting store verification.
-                  </div>
-                )}
-
-                {repair.paymentStatus === "REJECTED" && repair.paymentRejectionReason && (
-                  <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-                    <span className="font-bold">Payment Proof Rejected: </span>
-                    {repair.paymentRejectionReason}. Please upload a valid screenshot or pay at store.
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {canPay && (
-                    <>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => void openPaymentPanel(repair, "ONLINE_UPI")}
-                      >
-                        <Smartphone className="mr-1.5 h-4 w-4" />
-                        Pay via UPI ({formatINR(due)})
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void openPaymentPanel(repair, "PAY_AT_STORE")}
-                      >
-                        <Store className="mr-1.5 h-4 w-4" />
-                        Pay at Store
-                      </Button>
-                    </>
-                  )}
-                  {canViewReceipt && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setReceiptRepair(repair)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        View Receipt
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadReceipt(repair)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Download Receipt
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                {payingId === repair.id && canPay && (
-                  <div className="rounded-2xl border border-[#2563EB]/30 bg-white p-4 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold text-[#111827]">
-                        {payMode === "ONLINE_UPI"
-                          ? `Pay ${formatINR(due)} via UPI`
-                          : "Pay at Store (UPI or Cash)"}
-                      </h4>
-                      <button
-                        type="button"
-                        onClick={() => setPayingId(null)}
-                        className="p-1 text-[#64748B] hover:text-[#111827] cursor-pointer"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    {payMode === "ONLINE_UPI" ? (
-                      <div className="space-y-4">
-                        <div className="flex flex-col items-center gap-3 rounded-xl bg-[#F8FAFC] p-4 sm:flex-row sm:items-start">
-                          {qrMap[repair.id] && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={qrMap[repair.id]}
-                              alt="UPI Payment QR"
-                              className="h-36 w-36 rounded-xl border border-[#E5E7EB] bg-white p-1.5"
-                            />
-                          )}
-                          <div className="flex-1 space-y-2.5 text-center sm:text-left">
-                            <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                              <code className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 font-mono text-xs font-semibold text-[#111827]">
-                                {shop?.merchantUpiId}
-                              </code>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (shop?.merchantUpiId) {
-                                    void navigator.clipboard.writeText(shop.merchantUpiId);
-                                    setCopiedId(repair.id);
-                                    setTimeout(() => setCopiedId(null), 2000);
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2563EB] cursor-pointer"
-                              >
-                                {copiedId === repair.id ? (
-                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5" />
-                                )}
-                                {copiedId === repair.id ? "Copied" : "Copy UPI ID"}
-                              </button>
-                            </div>
-                            <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                              <span className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-bold text-[#111827]">
-                                Amount: {formatINR(due)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void navigator.clipboard.writeText(due.toFixed(2));
-                                  setCopiedAmountId(repair.id);
-                                  setTimeout(() => setCopiedAmountId(null), 2000);
-                                }}
-                                className="inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2563EB] cursor-pointer"
-                              >
-                                {copiedAmountId === repair.id ? (
-                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5" />
-                                )}
-                                {copiedAmountId === repair.id ? "Copied" : "Copy Amount"}
-                              </button>
-                            </div>
-                            <p className="text-xs text-[#64748B]">
-                              Scan the QR code or copy the UPI ID and amount into any UPI app, then upload your payment screenshot below.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/40 bg-[#EFF6FF]/40 px-4 py-3 text-xs font-semibold text-[#2563EB]">
-                            <Upload className="h-4 w-4" />
-                            {uploadingId === repair.id
-                              ? "Uploading..."
-                              : proofUrlMap[repair.id]
-                                ? "Screenshot Uploaded (Tap to replace)"
-                                : "Upload Payment Screenshot (Required)"}
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp"
-                              className="hidden"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) void handleUploadProof(repair.id, f);
-                              }}
-                            />
-                          </label>
-
-                          <input
-                            type="text"
-                            value={utrMap[repair.id] || ""}
-                            onChange={(e) =>
-                              setUtrMap((prev) => ({ ...prev, [repair.id]: e.target.value }))
-                            }
-                            placeholder="UTR / Transaction Reference (Optional)"
-                            className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm"
-                          />
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={!proofUrlMap[repair.id] || submittingId === repair.id}
-                            onClick={() => void handleSubmitPayment(repair.id)}
+                return (
+                  <div
+                    key={repair.id}
+                    className="rounded-2xl border border-[#2563EB]/30 bg-[#F8FAFC] p-4 sm:p-5 space-y-3.5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#2563EB]">
+                            {repair.referenceNumber}
+                          </span>
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            Repair Completed
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${pBadge.tone}`}
                           >
-                            {submittingId === repair.id
-                              ? "Submitting..."
-                              : "Submit Payment Proof"}
-                          </Button>
+                            {pBadge.label}
+                          </span>
                         </div>
+                        <h4 className="mt-1 text-base font-bold text-[#111827]">
+                          {repair.mobileBrand} {repair.deviceModel}
+                        </h4>
                       </div>
-                    ) : (
-                      <div className="space-y-3 rounded-xl bg-[#F8FAFC] p-4">
-                        <p className="text-xs text-[#475569]">
-                          Pay <span className="font-bold text-[#111827]">{formatINR(due)}</span> via{" "}
-                          <span className="font-semibold">In-Store UPI or Cash</span> when collecting your device at Bujji Cellulars.
+                      <p className="text-xs text-[#64748B]">
+                        {formatIstDate(repair.collectedAt || repair.updatedAt)}
+                      </p>
+                    </div>
+
+                    <p className="text-xs text-[#475569]">
+                      <span className="font-semibold text-[#111827]">Work Performed: </span>
+                      {repair.workPerformed || repair.diagnosisNotes || repair.issueDescription}
+                    </p>
+
+                    <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-[#E5E7EB] bg-white p-3">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase text-[#64748B]">
+                          Total
                         </p>
+                        <p className="text-sm font-bold text-[#111827]">
+                          {formatINR(finalAmt)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase text-[#64748B]">
+                          Paid
+                        </p>
+                        <p className="text-sm font-bold text-emerald-700">
+                          {formatINR(paidAmt)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase text-[#64748B]">
+                          Balance
+                        </p>
+                        <p className="text-sm font-bold text-[#2563EB]">
+                          {formatINR(due)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {repair.paymentStatus === "PENDING_VERIFICATION" && (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-medium text-blue-900">
+                        Your UPI payment screenshot is submitted and awaiting store verification.
+                      </div>
+                    )}
+
+                    {repair.paymentStatus === "REJECTED" && repair.paymentRejectionReason && (
+                      <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                        <span className="font-bold">Payment Proof Rejected: </span>
+                        {repair.paymentRejectionReason}. Please upload a valid screenshot or pay at store.
+                      </div>
+                    )}
+
+                    {canPay && (
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <Button
                           type="button"
                           size="sm"
-                          disabled={submittingId === repair.id}
-                          onClick={() => void handleSubmitPayment(repair.id)}
+                          onClick={() => void openPaymentPanel(repair, "ONLINE_UPI")}
                         >
-                          {submittingId === repair.id ? "Saving..." : "Confirm Pay at Store"}
+                          <Smartphone className="mr-1.5 h-4 w-4" />
+                          Pay Now ({formatINR(due)})
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void openPaymentPanel(repair, "PAY_AT_STORE")}
+                        >
+                          <Store className="mr-1.5 h-4 w-4" />
+                          Pay at Store
                         </Button>
                       </div>
                     )}
+
+                    {payingId === repair.id && canPay && (
+                      <div className="rounded-2xl border border-[#2563EB]/30 bg-white p-4 space-y-4">
+                        <div className="flex items-center justify-between">
+                          <h5 className="text-sm font-bold text-[#111827]">
+                            {payMode === "ONLINE_UPI"
+                              ? `Pay ${formatINR(due)} via UPI`
+                              : "Pay at Store (UPI or Cash)"}
+                          </h5>
+                          <button
+                            type="button"
+                            onClick={() => setPayingId(null)}
+                            className="p-1 text-[#64748B] hover:text-[#111827] cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {payMode === "ONLINE_UPI" ? (
+                          <div className="space-y-4">
+                            <div className="flex flex-col items-center gap-3 rounded-xl bg-[#F8FAFC] p-4 sm:flex-row sm:items-start">
+                              {qrMap[repair.id] && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={qrMap[repair.id]}
+                                  alt="UPI Payment QR"
+                                  className="h-36 w-36 rounded-xl border border-[#E5E7EB] bg-white p-1.5"
+                                />
+                              )}
+                              <div className="flex-1 space-y-2.5 text-center sm:text-left">
+                                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                                  <code className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 font-mono text-xs font-semibold text-[#111827]">
+                                    {shop?.merchantUpiId}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (shop?.merchantUpiId) {
+                                        void navigator.clipboard.writeText(shop.merchantUpiId);
+                                        setCopiedId(repair.id);
+                                        setTimeout(() => setCopiedId(null), 2000);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2563EB] cursor-pointer"
+                                  >
+                                    {copiedId === repair.id ? (
+                                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="h-3.5 w-3.5" />
+                                    )}
+                                    {copiedId === repair.id ? "Copied" : "Copy UPI ID"}
+                                  </button>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                                  <span className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-bold text-[#111827]">
+                                    Amount: {formatINR(due)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void navigator.clipboard.writeText(due.toFixed(2));
+                                      setCopiedAmountId(repair.id);
+                                      setTimeout(() => setCopiedAmountId(null), 2000);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#2563EB] cursor-pointer"
+                                  >
+                                    {copiedAmountId === repair.id ? (
+                                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="h-3.5 w-3.5" />
+                                    )}
+                                    {copiedAmountId === repair.id ? "Copied" : "Copy Amount"}
+                                  </button>
+                                </div>
+                                <p className="text-xs text-[#64748B]">
+                                  Scan the QR code or copy the UPI ID and amount into any UPI app, then upload your payment screenshot below.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="space-y-3">
+                              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/40 bg-[#EFF6FF]/40 px-4 py-3 text-xs font-semibold text-[#2563EB]">
+                                <Upload className="h-4 w-4" />
+                                {uploadingId === repair.id
+                                  ? "Uploading..."
+                                  : proofUrlMap[repair.id]
+                                    ? "Screenshot Uploaded (Tap to replace)"
+                                    : "Upload Payment Screenshot (Required)"}
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) void handleUploadProof(repair.id, f);
+                                  }}
+                                />
+                              </label>
+
+                              <input
+                                type="text"
+                                value={utrMap[repair.id] || ""}
+                                onChange={(e) =>
+                                  setUtrMap((prev) => ({ ...prev, [repair.id]: e.target.value }))
+                                }
+                                placeholder="UTR / Transaction Reference (Optional)"
+                                className="h-10 w-full rounded-xl border border-[#E5E7EB] px-3 text-sm"
+                              />
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={!proofUrlMap[repair.id] || submittingId === repair.id}
+                                onClick={() => void handleSubmitPayment(repair.id)}
+                              >
+                                {submittingId === repair.id
+                                  ? "Submitting..."
+                                  : "Submit Payment Proof"}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-3 rounded-xl bg-[#F8FAFC] p-4">
+                            <p className="text-xs text-[#475569]">
+                              Pay <span className="font-bold text-[#111827]">{formatINR(due)}</span> via{" "}
+                              <span className="font-semibold">In-Store UPI or Cash</span> when collecting your device at Bujji Cellulars.
+                            </p>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={submittingId === repair.id}
+                              onClick={() => void handleSubmitPayment(repair.id)}
+                            >
+                              {submittingId === repair.id ? "Saving..." : "Confirm Pay at Store"}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
+                );
+              })}
+            </div>
+          )}
+
+          {/* 2. Ongoing Repairs (Smaller Compact Cards Below Pending Payments) */}
+          {ongoing.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                Ongoing Repairs ({ongoing.length})
+              </h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {ongoing.map((repair) => (
+                  <div
+                    key={repair.id}
+                    className="rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 sm:p-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[11px] font-bold text-[#2563EB]">
+                            {repair.referenceNumber}
+                          </span>
+                          <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-[#1D4ED8]">
+                            Repair Ongoing
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-sm font-bold text-[#111827]">
+                          {repair.mobileBrand} {repair.deviceModel}
+                        </p>
+                        <p className="mt-0.5 line-clamp-2 text-xs text-[#64748B]">
+                          {repair.issueDescription}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-[11px] text-[#64748B]">
+                        {formatIstDate(repair.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
-            );
-          })}
+            </div>
+          )}
+
+          {/* 3. Expandable Repair History (Paid & Completed / Cancelled) */}
+          {history.length > 0 && (
+            <div className="border-t border-[#E5E7EB] pt-4">
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((o) => !o)}
+                className="flex w-full items-center justify-between rounded-2xl border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-left transition hover:border-[#2563EB]/40 cursor-pointer"
+              >
+                <span className="text-sm font-bold text-[#111827]">
+                  Repair History ({history.length})
+                </span>
+                {historyOpen ? (
+                  <ChevronUp className="h-4 w-4 text-[#64748B]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#64748B]" />
+                )}
+              </button>
+
+              {historyOpen && (
+                <div className="mt-3 space-y-3">
+                  {history.map((repair) => {
+                    const finalAmt = repair.finalCost ?? repair.estimatedCost ?? 0;
+                    const paidAmt = repair.paidAmount ?? 0;
+                    const canViewReceipt =
+                      repair.paymentStatus === "PAID" ||
+                      paidAmt > 0 ||
+                      (repair.payments && repair.payments.length > 0);
+
+                    return (
+                      <div
+                        key={repair.id}
+                        className="rounded-2xl border border-[#E5E7EB] bg-white p-4 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-bold text-[#2563EB]">
+                                {repair.referenceNumber}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                  repair.status === "CANCELLED"
+                                    ? "bg-slate-200 text-slate-700"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {repair.status === "CANCELLED" ? "Cancelled" : "Paid & Completed"}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-sm font-bold text-[#111827]">
+                              {repair.mobileBrand} {repair.deviceModel}
+                            </p>
+                          </div>
+                          <span className="text-xs text-[#64748B]">
+                            {formatIstDate(repair.collectedAt || repair.updatedAt)}
+                          </span>
+                        </div>
+
+                        {repair.status === "CANCELLED" && repair.rejectionReason ? (
+                          <p className="text-xs text-red-700">
+                            Reason: {repair.rejectionReason}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-[#475569]">
+                            {repair.workPerformed || repair.diagnosisNotes || repair.issueDescription}
+                          </p>
+                        )}
+
+                        {repair.warrantyInfo && (
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            <span>Warranty: {repair.warrantyInfo}</span>
+                          </div>
+                        )}
+
+                        {repair.status !== "CANCELLED" && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2.5">
+                            <span className="text-xs font-semibold text-[#111827]">
+                              Total Paid: {formatINR(paidAmt || finalAmt)}
+                            </span>
+                            {canViewReceipt && (
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptRepair(repair)}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                                >
+                                  <FileText className="h-3.5 w-3.5" />
+                                  View Receipt
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadReceipt(repair)}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  Download
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

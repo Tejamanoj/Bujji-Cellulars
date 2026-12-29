@@ -67,16 +67,18 @@ function run() {
   assert.match(proofApi, /PAY_AT_STORE/);
   assert.match(proofApi, /ONLINE_UPI/);
 
-  // 4. Verify simplified customer repair portal UI (Book -> Ongoing -> Completed -> Payment -> Receipt)
+  // 4. Verify unified My Repairs UI (unpaid completed -> Pay Now, ongoing -> Repair Ongoing, expandable Repair History)
   const customerPortal = fs.readFileSync(
     path.join(process.cwd(), "src/components/repairs/CustomerMyRepairs.tsx"),
     "utf8"
   );
-  assert.match(customerPortal, /Ongoing Repairs/);
-  assert.match(customerPortal, /Completed Repairs/);
-  assert.match(customerPortal, /Repair Ongoing/);
-  assert.match(customerPortal, /Pay via UPI/);
+  assert.match(customerPortal, /My Repairs/);
+  assert.match(customerPortal, /Payment Pending/);
+  assert.match(customerPortal, /Pay Now/);
   assert.match(customerPortal, /Pay at Store/);
+  assert.match(customerPortal, /Ongoing Repairs/);
+  assert.match(customerPortal, /Repair Ongoing/);
+  assert.match(customerPortal, /Repair History/);
   assert.match(customerPortal, /Copy UPI ID/);
   assert.match(customerPortal, /Copy Amount/);
   assert.match(customerPortal, /Download Receipt/);
