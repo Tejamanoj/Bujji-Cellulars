@@ -1,5 +1,6 @@
 "use client";
 
+import { pastedSpecs } from "@/lib/catalog/specifications";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -39,6 +40,8 @@ export default function AdminProductsPage() {
   const [selectedSource, setSelectedSource] = useState<string>("");
 
   // Import from URL
+  const [options, setOptions] = useState<Record<string,string[]>>({});
+  const [specText, setSpecText] = useState("");
   const [importUrl, setImportUrl] = useState("");
   const [importing, setImporting] = useState(false);
   const [showUrlImport, setShowUrlImport] = useState(false);
@@ -73,6 +76,24 @@ export default function AdminProductsPage() {
 
   const dynamicFields =
     CATEGORY_DYNAMIC_FIELDS[categorySlug] || CATEGORY_DYNAMIC_FIELDS.default;
+
+  const visibleFields = [...dynamicFields, ...Object.keys(specs)
+    .filter(key => !dynamicFields.some(field => field.key === key))
+    .map(key => ({key, label:key, placeholder:"Leave blank to omit"}))];
+  const missing = dynamicFields.filter(field => !specs[field.key]?.trim());
+  const fillFromText = () => {
+    const found = pastedSpecs(specText, categorySlug);
+    const additions = Object.entries(found).filter(([key]) => !specs[key]?.trim());
+    if (!additions.length) {
+      setError("No new specifications found. Try one label and value per line, such as RAM: 8 GB.");
+      setMessage("");
+      return;
+    }
+    setSpecs(prev => ({...prev, ...Object.fromEntries(additions)}));
+    setSpecText("");
+    setError("");
+    setMessage(`Filled ${additions.length} missing fields. Check the model and variant before saving.`);
+  };
 
   // Smart autocomplete search
   useEffect(() => {
@@ -109,6 +130,8 @@ export default function AdminProductsPage() {
     setWarrantyInfo(s.warrantyInfo);
     setSellingPrice(s.suggestedPrice ? String(s.suggestedPrice) : "");
     setImageUrl(s.images[0] || "/images/hero-smartphone.jpg");
+    setOptions({});
+    setSpecText("");
     setSpecs({ ...s.specifications });
     setSelectedSource(s.sourceLabel);
     setMessage(`Auto-filled "${s.name}" from ${s.sourceLabel}. Just confirm price & stock.`);
@@ -116,7 +139,9 @@ export default function AdminProductsPage() {
   };
 
   const handleImportUrl = async () => {
-    if (!importUrl.trim()) return;
+    if (!importUrl.trim() || importing || saving) return;
+    if ((name || brand || description || sellingPrice || purchasePrice || extraImages.length || Object.keys(specs).length)
+      && !window.confirm("Replace the current product form with the imported details? Unsaved edits will be cleared on success.")) return;
     setImporting(true);
     setError("");
     setMessage("");
@@ -124,7 +149,7 @@ export default function AdminProductsPage() {
       const res = await fetch("/api/admin/catalog/import-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: importUrl.trim() }),
+        body: JSON.stringify({ url: importUrl.trim(), categorySlug }),
       });
       const body = (await res.json()) as {
         error?: string;
@@ -135,6 +160,10 @@ export default function AdminProductsPage() {
           description?: string;
           suggestedPrice?: number;
           images?: string[];
+          specifications?: Record<string,string>;
+          options?: Record<string,string[]>;
+          specsUrl?: string;
+          referenceUsed?: boolean;
           sourceUrl?: string;
         };
       };
@@ -142,15 +171,31 @@ export default function AdminProductsPage() {
         setError(body.error || "Could not import product details from URL.");
         return;
       }
-      if (body.imported.name) setName(body.imported.name);
-      if (body.imported.brand) setBrand(body.imported.brand);
-      if (body.imported.model) setModel(body.imported.model);
-      if (body.imported.description) setDescription(body.imported.description);
-      if (body.imported.suggestedPrice)
-        setSellingPrice(String(body.imported.suggestedPrice));
-      if (body.imported.images?.[0]) setImageUrl(body.imported.images[0]);
-      setSelectedSource(`Imported from ${body.imported.sourceUrl}`);
-      setMessage("Metadata imported! Review price, stock, and specifications before publishing.");
+      const item = body.imported;
+      const values = item.specifications ?? {};
+      const count = Object.keys(values).length;
+      setName(item.name || "");
+      setBrand(item.brand || "");
+      setModel(item.model || "");
+      setDescription(item.description && item.description.length >= 10 ? item.description : "");
+      setSellingPrice(item.suggestedPrice ? String(item.suggestedPrice) : "");
+      setPurchasePrice("");
+      setOriginalPrice("");
+      setStockQuantity("");
+      setWarrantyInfo(values.Warranty?.slice(0, 200) || "");
+      setImageUrl(item.images?.[0] || "/images/hero-smartphone.jpg");
+      setExtraImages(item.images?.slice(1) || []);
+      if (item.specsUrl) setCategorySlug("smartphones");
+      setOptions(item.options || {});
+      setSpecs(values);
+      setSpecText("");
+      setSelectedSource(item.specsUrl
+        ? `${item.referenceUsed ? "Includes saved Apple reference specifications" : "Apple specifications"} · ${item.specsUrl}`
+        : `Imported from ${item.sourceUrl}`);
+      setShowAdvanced(true);
+      setMessage(count
+        ? `Imported ${count} specifications. Review the exact variant, price and stock before publishing.`
+        : "Basic details only. Paste the manufacturer's specification list below to fill the missing fields.");
     } catch {
       setError("Network error during URL import.");
     } finally {
@@ -189,6 +234,8 @@ export default function AdminProductsPage() {
     setStockQuantity(String(p.stockQuantity));
     setWarrantyInfo(p.warrantyInfo);
     setDescription(p.description);
+    setOptions({});
+    setSpecText("");
     setSpecs({ ...p.specifications });
     const urls = p.images.map((i) => i.url);
     if (urls.length > 0) {
@@ -230,7 +277,12 @@ export default function AdminProductsPage() {
   }, [data, name, model]);
 
   const submitProduct = async (publishNow: boolean) => {
-    if (saving) return;
+    if (saving || importing) return;
+    const unselected = Object.keys(options).filter(key => options[key].length && !specs[key]?.trim());
+    if (publishNow && unselected.length) {
+      setError("Select your stock's " + unselected.join(" and ") + " and check its price before publishing.");
+      return;
+    }
     setError("");
     setMessage("");
     setSaving(true);
@@ -251,7 +303,8 @@ export default function AdminProductsPage() {
             description.trim() ||
             `${brand.trim()} ${name.trim()} at Bujji Cellulars.`,
           imageUrl,
-          specifications: specs,
+          specifications: Object.fromEntries(Object.entries(specs)
+            .filter(([, value]) => value.trim()).map(([k,v]) => [k,v.trim()])),
           extraImages,
           isActive: publishNow,
           purchasePrice: purchasePrice.trim() ? Number(purchasePrice) : null,
@@ -270,8 +323,14 @@ export default function AdminProductsPage() {
         setOriginalPrice("");
         setDescription("");
         setExtraImages([]);
+        setOptions({});
         setSpecs({});
         setSelectedSource("");
+        setSpecText("");
+        setImageUrl("/images/hero-smartphone.jpg");
+        setWarrantyInfo("");
+        setStockQuantity("");
+        setImportUrl("");
         setFinderQuery("");
         await refresh();
       }
@@ -413,11 +472,12 @@ export default function AdminProductsPage() {
         {showUrlImport && (
           <div className="rounded-2xl border border-[#2563EB]/25 bg-[#EFF6FF]/60 p-4 space-y-2">
             <p className="text-xs font-semibold text-[#111827]">
-              Paste an official manufacturer or authorized distributor product URL (JSON-LD metadata)
+              Choose the category below first, then paste the exact product or specifications page.
             </p>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="url"
+                disabled={importing}
                 value={importUrl}
                 onChange={(e) => setImportUrl(e.target.value)}
                 placeholder="https://www.samsung.com/in/smartphones/..."
@@ -426,7 +486,7 @@ export default function AdminProductsPage() {
               <Button
                 type="button"
                 size="sm"
-                disabled={importing}
+                disabled={importing || saving || !importUrl.trim()}
                 onClick={handleImportUrl}
                 className="h-10"
               >
@@ -443,9 +503,13 @@ export default function AdminProductsPage() {
               1. Category
             </label>
             <select
+              disabled={importing}
               value={categorySlug}
               onChange={(e) => {
                 setCategorySlug(e.target.value);
+                setSpecText("");
+                setSelectedSource("");
+                setOptions({});
                 setSpecs({});
               }}
               className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] px-3 text-sm font-medium focus:border-[#2563EB] focus:bg-white focus:outline-none"
@@ -581,14 +645,48 @@ export default function AdminProductsPage() {
             <p className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
               Specifications ({categorySlug.replace(/-/g, " ")})
             </p>
+            <p role="status" className="text-sm text-slate-600">
+              {Object.values(specs).filter(v => v.trim()).length} filled · {missing.length
+                ? "Check " + missing.map(field => field.label).join(", ")
+                : "All standard fields filled"}. Clear a value to omit it.
+            </p>
+            {Object.values(options).some(values => values.length > 0) && (
+              <div className="space-y-3 rounded-xl border border-blue-100 bg-white p-3">
+                <p className="text-sm font-semibold">Choose the exact variant you stock. Check its selling price separately.</p>
+                {Object.entries(options).filter(([,values]) => values.length).map(([key,values]) => (
+                  <div key={key} className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold">{key}</span>
+                    {values.map(value => (
+                      <button key={value} type="button" aria-pressed={specs[key] === value}
+                        onClick={() => setSpecs(prev => ({...prev,[key]:value}))}
+                        className="rounded-lg border px-3 py-2 text-sm aria-pressed:bg-blue-600 aria-pressed:text-white">
+                        {value}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+            <details open={!!selectedSource && missing.length > 0} className="rounded-xl border border-blue-100 bg-white p-3">
+              <summary className="cursor-pointer text-sm font-semibold text-blue-700">Paste specifications from the product page</summary>
+              <p className="mt-2 text-xs text-slate-600">Copy the specifications table for one variant. Existing values stay unchanged.</p>
+              <textarea aria-label="Paste specifications" rows={5} maxLength={30000}
+                className="my-2 w-full rounded-lg border border-slate-200 p-3 text-sm"
+                value={specText} onChange={e => setSpecText(e.target.value)}
+                placeholder={"RAM: 8 GB\nStorage: 128 GB\nBattery: 5000 mAh"} />
+              <Button type="button" size="sm" disabled={!specText.trim() || importing} onClick={fillFromText}>
+                Fill missing specifications
+              </Button>
+            </details>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {dynamicFields.map((field) => (
+              {visibleFields.map((field) => (
                 <div key={field.key}>
                   <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
                     {field.label}
                   </label>
                   <input
                     type="text"
+                    aria-label={field.label}
                     value={specs[field.key] || ""}
                     onChange={(e) =>
                       setSpecs((prev) => ({ ...prev, [field.key]: e.target.value }))
@@ -728,12 +826,12 @@ export default function AdminProductsPage() {
               type="button"
               size="lg"
               variant="outline"
-              disabled={saving}
+              disabled={saving || importing}
               onClick={() => void submitProduct(false)}
             >
               Save Draft
             </Button>
-            <Button type="submit" size="lg" disabled={saving}>
+            <Button type="submit" size="lg" disabled={saving || importing}>
               <Plus className="h-4 w-4" />
               {saving ? "Saving..." : "Save & Publish"}
             </Button>

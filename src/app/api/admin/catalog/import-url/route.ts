@@ -1,3 +1,5 @@
+import { iphoneDetails, iphoneSpecsUrl } from "@/lib/catalog/apple-iphone";
+import { extractSpecs } from "@/lib/catalog/import-specs";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { validateSafeExternalUrl } from "@/lib/security/ssrf";
@@ -17,6 +19,7 @@ function extractMetaContent(html: string, property: string): string {
 }
 
 function parseJsonLdProduct(html: string): {
+  raw: Record<string, unknown>;
   name?: string;
   brand?: string;
   model?: string;
@@ -36,11 +39,12 @@ function parseJsonLdProduct(html: string): {
         ? (parsed["@graph"] as Record<string, unknown>[])
         : [parsed];
 
-      for (const node of candidates) {
+      for (const entry of candidates) {
+        const node = entry?.mainEntity && typeof entry.mainEntity === "object" ? entry.mainEntity as Record<string,unknown> : entry;
         if (!node || typeof node !== "object") continue;
         const type = node["@type"];
         const isProduct =
-          type === "Product" ||
+          type === "Product" || type === "ProductGroup" || type === "https://schema.org/Product" ||
           (Array.isArray(type) && type.includes("Product"));
         if (!isProduct) continue;
 
@@ -63,11 +67,12 @@ function parseJsonLdProduct(html: string): {
           | { price?: string | number }
           | { price?: string | number }[]
           | undefined;
-        const rawPrice = Array.isArray(offers)
-          ? offers[0]?.price
-          : offers?.price;
+        const offer = Array.isArray(offers) ? offers[0] : offers;
+        const currency = (offer as { priceCurrency?: string } | undefined)?.priceCurrency;
+        const rawPrice = currency && String(currency).toUpperCase() !== "INR" ? undefined : offer?.price;
 
         return {
+          raw: node,
           name: typeof node.name === "string" ? node.name : undefined,
           brand: brandName,
           model:
@@ -79,7 +84,7 @@ function parseJsonLdProduct(html: string): {
           description:
             typeof node.description === "string" ? node.description : undefined,
           images,
-          price: rawPrice ? Number(rawPrice) : undefined,
+          price: rawPrice ? Number(String(rawPrice).replace(/[₹,]/g, "")) : undefined,
         };
       }
     } catch {
@@ -87,6 +92,47 @@ function parseJsonLdProduct(html: string): {
     }
   }
   return null;
+}
+
+async function readPage(url: URL, timeoutMs: number) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+    let html = "";
+    try {
+      const response = await fetch(url.toString(), {
+        signal: controller.signal,
+        redirect: "manual",
+        headers: {
+          Accept: "text/html,application/xhtml+xml",
+          "User-Agent": "BujjiCellularsCatalogImporter/1.0",
+        },
+      });
+      if (!response.ok) {
+        throw new Error(`Could not read the product page (HTTP ${response.status}). Paste the specifications manually.`);
+      }
+      // Manufacturer spec tables often appear far below the product header.
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Empty product page.");
+      const decoder = new TextDecoder();
+      let remaining = 2_000_000;
+      try {
+        while (remaining > 0) {
+          const {done,value} = await reader.read();
+          if (done) break;
+          const part = value.subarray(0, remaining);
+          html += decoder.decode(part,{stream:true});
+          remaining -= part.length;
+        }
+        html += decoder.decode();
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    return html;
 }
 
 export async function POST(req: Request) {
@@ -101,7 +147,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as { url?: string };
+    const body = (await req.json()) as { url?: string; categorySlug?: string };
+    const category = typeof body.categorySlug === "string" ? body.categorySlug : "smartphones";
     if (!body.url) {
       return NextResponse.json(
         { error: "Please paste a product URL." },
@@ -111,33 +158,13 @@ export async function POST(req: Request) {
 
     const safeUrl = await validateSafeExternalUrl(body.url);
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-
-    let html = "";
-    try {
-      const response = await fetch(safeUrl.toString(), {
-        signal: controller.signal,
-        redirect: "manual",
-        headers: {
-          Accept: "text/html,application/xhtml+xml",
-          "User-Agent": "BujjiCellularsCatalogImporter/1.0",
-        },
-      });
-      if (!response.ok) {
-        return NextResponse.json(
-          {
-            error: `Could not read metadata from URL (HTTP ${response.status}). Please enter product details manually.`,
-          },
-          { status: 422 }
-        );
-      }
-      const text = await response.text();
-      html = text.slice(0, 500_000); // Cap response parsing size
-    } finally {
-      clearTimeout(timeout);
-    }
-
+    const appleUrl = iphoneSpecsUrl(safeUrl);
+    const directSpecs = appleUrl && safeUrl.pathname.endsWith("/specs/");
+    const [html, extra] = await Promise.all([
+      readPage(safeUrl, 8000),
+      appleUrl && !directSpecs ? readPage(appleUrl, 5000).catch(() => "") : Promise.resolve(""),
+    ]);
+    const apple = appleUrl ? iphoneDetails(appleUrl, directSpecs ? html : extra) : undefined;
     const jsonLd = parseJsonLdProduct(html);
     const ogTitle =
       extractMetaContent(html, "og:title") ||
@@ -165,16 +192,24 @@ export async function POST(req: Request) {
       );
     }
 
+    const specifications = apple
+      ? apple.values
+      : extractSpecs(html, category, jsonLd?.raw, ogDesc || ogTitle);
+    const appleName = appleUrl?.pathname === "/in/iphone-17/specs/" ? "iPhone 17" : undefined;
     return NextResponse.json({
       imported: {
+        specifications,
+        options: apple ? { Storage: apple.storage, Colour: apple.colours } : undefined,
+        specsUrl: appleUrl?.href,
+        referenceUsed: apple?.referenceUsed,
         sourceUrl: safeUrl.toString(),
-        name: jsonLd?.name || ogTitle,
-        brand: jsonLd?.brand || "",
-        model: jsonLd?.model || "",
-        description: jsonLd?.description || ogDesc || "",
+        name: appleName || jsonLd?.name || ogTitle,
+        brand: apple ? "Apple" : jsonLd?.brand || "",
+        model: appleName || jsonLd?.model || "",
+        description: (jsonLd?.description || ogDesc || "").replace(/<[^>]*>/g, " ").trim().slice(0, 3000),
         suggestedPrice:
           jsonLd?.price && Number.isFinite(jsonLd.price)
-            ? jsonLd.price
+            && jsonLd.price > 0 ? jsonLd.price
             : undefined,
         images,
       },
