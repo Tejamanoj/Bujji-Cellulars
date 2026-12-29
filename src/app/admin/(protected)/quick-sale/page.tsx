@@ -11,7 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AdminLoadError } from "@/components/admin/AdminLoadError";
-import { useAdminState } from "@/components/admin/useAdminState";
+import { useProductList } from "@/components/admin/useProductList";
 import { formatINR } from "@/lib/utilities/cn";
 import { Button } from "@/components/ui/Button";
 
@@ -38,7 +38,7 @@ interface CompletedSale {
 }
 
 export default function QuickSalePage() {
-  const { data, loading, refresh, error: loadError } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useProductList();
   const [search, setSearch] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "UPI" | "CARD_AT_STORE">("CASH");

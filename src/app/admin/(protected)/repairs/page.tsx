@@ -31,7 +31,7 @@ const REPAIR_STATUSES: RepairStatus[] = [
 ];
 
 export default function AdminRepairsPage() {
-  const { data, loading, refresh, error: loadError } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState("repairs");
   const [statusMap, setStatusMap] = useState<Record<string, RepairStatus>>({});
   const [diagMap, setDiagMap] = useState<Record<string, string>>({});
   const [estMap, setEstMap] = useState<Record<string, string>>({});

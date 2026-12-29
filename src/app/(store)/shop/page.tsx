@@ -1,3 +1,6 @@
+import { cacheLife, cacheTag } from "next/cache";
+import { getCategories, listProducts } from "@/lib/data/store-service";
+import { toSummary } from "@/lib/data/product-summary";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ShopCatalogClient } from "@/components/shop/ShopCatalogClient";
@@ -8,7 +11,21 @@ export const metadata: Metadata = {
     "Browse smartphones, chargers, earbuds, power banks, back covers, inverters, batteries, refrigerators, and smart TVs at Bujji Cellulars.",
 };
 
-export default function ShopPage() {
+async function initialCatalog() {
+  "use cache";
+  cacheTag("products");
+  cacheLife({ stale: 30, revalidate: 60, expire: 300 });
+  const [all, categories] = await Promise.all([listProducts(), getCategories()]);
+  const active = new Set(all.map(p => p.categorySlug));
+  return {
+    items: all.slice(0,12).map(toSummary),
+    total: all.length,
+    categories: categories.filter(c => active.has(c.slug)),
+    brands: Array.from(new Set(all.map(p => p.brand))).sort(),
+  };
+}
+
+export default async function ShopPage() {
   return (
     <Suspense
       fallback={
@@ -25,7 +42,7 @@ export default function ShopPage() {
         </div>
       }
     >
-      <ShopCatalogClient />
+      <ShopCatalogClient initial={await initialCatalog()} />
     </Suspense>
   );
 }

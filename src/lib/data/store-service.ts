@@ -2953,7 +2953,7 @@ export async function deleteProductAdmin(productId: string, adminId: string) {
   });
 }
 
-export async function getAdminFullState(): Promise<{
+export async function getAdminFullState(scope: "all" | "orders" | "repairs" | "inventory" | "customers" = "all"): Promise<{
   kpis: {
     totalOrders: number;
     totalSales: number;
@@ -2976,26 +2976,26 @@ export async function getAdminFullState(): Promise<{
   if (await isDatabaseAvailable()) {
     const [products, categories, orders, repairs, customizations, users, invTx, auditLogs] =
       await Promise.all([
-        listProducts({ includeInactive: true }),
-        getCategories(),
-        prisma.order.findMany({
+        scope !== "all" && scope !== "inventory" ? [] : listProducts({ includeInactive: true }),
+        scope !== "all" ? [] : getCategories(),
+        scope !== "all" && scope !== "orders" && scope !== "customers" ? [] : prisma.order.findMany({
           where: { NOT: demoOrder },
           include: { items: true, payment: true, coupon: { select: { code: true } } },
           orderBy: { createdAt: "desc" },
           take: 200,
         }),
-        prisma.repairBooking.findMany({
+        scope !== "all" && scope !== "repairs" && scope !== "customers" ? [] : prisma.repairBooking.findMany({
           where: { NOT: demoRepair },
           include: { statusHistory: { orderBy: { createdAt: "asc" } } },
           orderBy: { createdAt: "desc" },
           take: 200,
         }),
-        prisma.customization.findMany({
+        scope !== "all" ? [] : prisma.customization.findMany({
           include: { images: true },
           orderBy: { createdAt: "desc" },
           take: 100,
         }),
-        prisma.user.findMany({
+        scope !== "all" && scope !== "customers" ? [] : prisma.user.findMany({
           where: { NOT: demoCustomer },
           select: {
             id: true,
@@ -3009,13 +3009,13 @@ export async function getAdminFullState(): Promise<{
           orderBy: { createdAt: "desc" },
           take: 300,
         }),
-        prisma.inventoryTransaction.findMany({
+        scope !== "all" && scope !== "inventory" ? [] : prisma.inventoryTransaction.findMany({
           where: { inventory: { product: catalogFilter } },
           include: { inventory: { include: { product: { select: { name: true, id: true } } } } },
           orderBy: { createdAt: "desc" },
           take: 50,
         }),
-        prisma.auditLog.findMany({
+        scope !== "all" ? [] : prisma.auditLog.findMany({
           include: { actor: { select: { email: true } } },
           orderBy: { createdAt: "desc" },
           take: 40,

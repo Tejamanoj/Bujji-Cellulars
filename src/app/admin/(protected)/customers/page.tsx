@@ -6,7 +6,7 @@ import { formatINR } from "@/lib/utilities/cn";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminCustomersPage() {
-  const { data, loading, refresh, error: loadError } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState("customers");
 
   if (!loading && loadError) {
     return <AdminLoadError message={loadError} retry={refresh} />;

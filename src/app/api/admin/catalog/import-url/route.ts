@@ -1,3 +1,4 @@
+import { samsungModel, samsungDetails } from "@/lib/catalog/samsung-phone";
 import { iphoneDetails, iphoneSpecsUrl } from "@/lib/catalog/apple-iphone";
 import { extractSpecs } from "@/lib/catalog/import-specs";
 import { NextResponse } from "next/server";
@@ -100,7 +101,7 @@ async function readPage(url: URL, timeoutMs: number) {
 
     let html = "";
     try {
-      const response = await fetch(url.toString(), {
+      const request = (target:URL) => fetch(target.href, {
         signal: controller.signal,
         redirect: "manual",
         headers: {
@@ -108,6 +109,18 @@ async function readPage(url: URL, timeoutMs: number) {
           "User-Agent": "BujjiCellularsCatalogImporter/1.0",
         },
       });
+      let response = await request(url);
+      for (let n=0;n<2 && [301,302,303,307,308].includes(response.status);n++) {
+        const location = response.headers.get("location");
+        if (!location) break;
+        await response.body?.cancel();
+        const next = new URL(location,url);
+        if (next.origin !== url.origin || next.username || next.password) {
+          throw new Error("Please paste the final product URL after the site redirects.");
+        }
+        url = await validateSafeExternalUrl(next.href);
+        response = await request(url);
+      }
       if (!response.ok) {
         throw new Error(`Could not read the product page (HTTP ${response.status}). Paste the specifications manually.`);
       }
@@ -158,13 +171,23 @@ export async function POST(req: Request) {
 
     const safeUrl = await validateSafeExternalUrl(body.url);
 
+    const samsung=samsungModel(safeUrl);
+    const flip=samsung?.slug==="galaxy-z-flip8";
     const appleUrl = iphoneSpecsUrl(safeUrl);
-    const directSpecs = appleUrl && safeUrl.pathname.endsWith("/specs/");
+    const directSpecs = appleUrl && /\/specs\/?$/i.test(safeUrl.pathname);
+    const baseModel = appleUrl?.pathname.match(/^\/in\/iphone-(16|17|duo)\/specs\/$/)?.[1];
+    const appleName = baseModel === "duo" ? "iPhone Duo" : baseModel ? "iPhone " + baseModel : undefined;
+    const secondary = samsung && safeUrl.pathname!==samsung.url.pathname ? samsung.url :
+      appleUrl && !directSpecs ? appleUrl : undefined;
     const [html, extra] = await Promise.all([
-      readPage(safeUrl, 8000),
-      appleUrl && !directSpecs ? readPage(appleUrl, 5000).catch(() => "") : Promise.resolve(""),
+      readPage(safeUrl, appleName || flip ? 4200 : 7000).catch(error=>{
+        if (!appleName && !flip) throw error;
+        return "";
+      }),
+      secondary ? readPage(secondary, 4200).catch(() => "") : Promise.resolve(""),
     ]);
     const apple = appleUrl ? iphoneDetails(appleUrl, directSpecs ? html : extra) : undefined;
+    const galaxy = samsung ? samsungDetails(samsung.slug,html,extra) : undefined;
     const jsonLd = parseJsonLdProduct(html);
     const ogTitle =
       extractMetaContent(html, "og:title") ||
@@ -182,7 +205,7 @@ export async function POST(req: Request) {
       .filter((u) => u.startsWith("https://") || u.startsWith("http://"))
       .slice(0, 5);
 
-    if (!jsonLd?.name && !ogTitle) {
+    if (!flip && !appleName && !jsonLd?.name && !ogTitle) {
       return NextResponse.json(
         {
           error:
@@ -192,23 +215,46 @@ export async function POST(req: Request) {
       );
     }
 
-    const specifications = apple
+    const specifications = flip && galaxy ? galaxy.values : apple
       ? apple.values
       : extractSpecs(html, category, jsonLd?.raw, ogDesc || ogTitle);
-    const baseModel = appleUrl?.pathname.match(/^\/in\/iphone-(16|17)\/specs\/$/)?.[1];
-    const appleName = baseModel ? "iPhone " + baseModel : undefined;
-    if (apple?.storage.length === 1) specifications.Storage = apple.storage[0];
+    if (galaxy && !flip) {
+      Object.assign(specifications,extractSpecs(extra,category),galaxy.values);
+      if (galaxy.storage.length>1) delete specifications.Storage;
+    }
+    // Only follow an explicit specs link for this exact product on the same origin.
+    let linkedSpecs:string|undefined;
+    if (!apple && !samsung && safeUrl.pathname.length > 1 && Object.keys(specifications).length < 6) {
+      const prefix = safeUrl.pathname.replace(/\/$/,"") + "/";
+      for (const link of html.matchAll(/<a\b[^>]{0,800}?\shref=["']([^"']{1,1024})["']/gi)) {
+        let next:URL;
+        try { next = new URL(link[1],safeUrl); } catch { continue; }
+        if (next.origin !== safeUrl.origin || next.username || next.password ||
+            !next.pathname.startsWith(prefix) || !/^(?:specs|specifications|tech-specs)\/?$/i.test(next.pathname.slice(prefix.length))) continue;
+        try {
+          const details = await readPage(await validateSafeExternalUrl(next.href),3000);
+          const fields = extractSpecs(details,category);
+          if (Object.keys(fields).length) {
+            Object.assign(specifications,{...fields,...specifications});
+            linkedSpecs=next.href;
+          }
+        } catch { /* Keep the original page's fields. */ }
+        break;
+      }
+    }
+    const variants=galaxy ?? apple;
+    if (variants?.storage.length === 1) specifications.Storage = variants.storage[0];
     if (apple?.colours.length === 1) specifications.Colour = apple.colours[0];
     return NextResponse.json({
       imported: {
         specifications,
-        options: apple ? { Storage: apple.storage, Colour: apple.colours } : undefined,
-        specsUrl: appleUrl?.href,
-        referenceUsed: apple?.referenceUsed,
-        sourceUrl: safeUrl.toString(),
-        name: appleName || jsonLd?.name || ogTitle,
-        brand: apple ? "Apple" : jsonLd?.brand || "",
-        model: appleName || jsonLd?.model || "",
+        options: variants ? { Storage: variants.storage, Colour: variants.colours } : undefined,
+        specsUrl: samsung?.url.href ?? appleUrl?.href,
+        referenceUsed: variants?.referenceUsed,
+        sourceUrl: linkedSpecs || safeUrl.toString(),
+        name: flip ? "Galaxy Z Flip8" : appleName || jsonLd?.name || ogTitle,
+        brand: samsung ? "Samsung" : apple ? "Apple" : jsonLd?.brand || "",
+        model: flip ? "Galaxy Z Flip8" : appleName || jsonLd?.model || "",
         description: (jsonLd?.description || ogDesc || "").replace(/<[^>]*>/g, " ").trim().slice(0, 3000),
         suggestedPrice:
           jsonLd?.price && Number.isFinite(jsonLd.price)

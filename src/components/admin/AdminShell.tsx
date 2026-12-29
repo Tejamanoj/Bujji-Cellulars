@@ -97,6 +97,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
+                onPointerEnter={() => { if (!active) router.prefetch(item.href); }}
+                onFocus={() => { if (!active) router.prefetch(item.href); }}
                 className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
                   active
                     ? "bg-[#EFF6FF] text-[#2563EB]"

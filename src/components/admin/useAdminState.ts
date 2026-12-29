@@ -40,87 +40,68 @@ export interface AdminStatePayload {
 
 // Short-lived per-browser-tab memory cache so switching admin sidebar tabs is instant.
 // Never persisted to storage; cleared on 401/403 or explicit refresh().
-let adminCache: { data: AdminStatePayload; ts: number } | null = null;
-const ADMIN_CACHE_TTL_MS = 15_000;
+const cache = new Map<string,{data:AdminStatePayload;ts:number}>();
+const pending = new Map<string,Promise<AdminStatePayload>>();
+const ttl=15_000;
+let generation=0;
 
 export function clearAdminClientCache() {
-  adminCache = null;
+  generation++;
+  cache.clear();
+  pending.clear();
 }
 
-export function useAdminState() {
-  const router = useRouter();
-  const [data, setData] = useState<AdminStatePayload | null>(() =>
-    adminCache && Date.now() - adminCache.ts < ADMIN_CACHE_TTL_MS
-      ? adminCache.data
-      : null
-  );
-  const [loading, setLoading] = useState<boolean>(
-    () => !(adminCache && Date.now() - adminCache.ts < ADMIN_CACHE_TTL_MS)
-  );
-  const [error, setError] = useState("");
+type Scope = "orders" | "repairs" | "customers" | "inventory" | "all";
+type View<S extends Scope> = S extends "all" ? AdminStatePayload :
+  S extends "inventory" ? Pick<AdminStatePayload,"products"|"inventoryTransactions"> :
+  Pick<AdminStatePayload,Extract<S,keyof AdminStatePayload>>;
 
-  const refresh = useCallback(async () => {
-    setError("");
-    if (!adminCache || Date.now() - adminCache.ts >= ADMIN_CACHE_TTL_MS) setLoading(true);
+function request(scope:Scope) {
+  const current = pending.get(scope);
+  if (current) return current;
+  const version=generation;
+  const url="/api/admin/overview"+(scope==="all" ? "" : "?scope="+scope);
+  const task=fetch(url,{cache:"no-store",signal:AbortSignal.timeout(20000)}).then(async res=>{
+    if (res.status===401 || res.status===403) {
+      clearAdminClientCache();
+      throw new Error("Session expired");
+    }
+    if (!res.ok) throw new Error("Could not load admin data.");
+    const data=await res.json();
+    if (version===generation) cache.set(scope,{data,ts:Date.now()});
+    return data;
+  }).finally(()=>{if (pending.get(scope)===task) pending.delete(scope);});
+  pending.set(scope,task);
+  return task;
+}
+
+export function useAdminState<S extends Scope = "all">(scope:S="all" as S) {
+  const router=useRouter();
+  const [data,setData]=useState<View<S>|null>(()=>{
+    const item=cache.get(scope);
+    return item && Date.now()-item.ts<ttl ? item.data as View<S> : null;
+  });
+  const [error,setError]=useState("");
+  const load=useCallback(async (valid:()=>boolean)=>{
     try {
-      const res = await fetch("/api/admin/overview", { cache: "no-store", signal: AbortSignal.timeout(20000) });
-      if (res.status === 401 || res.status === 403) {
-        adminCache = null;
-        router.replace("/admin/login");
-        return;
-      }
-      if (!res.ok) {
-        const body = (await res.json()) as { error?: string };
-        setError(body.error || "Failed to load admin data.");
-        return;
-      }
-      const payload = (await res.json()) as AdminStatePayload;
-      adminCache = { data: payload, ts: Date.now() };
-      setData(payload);
-    } catch {
-      setError("Network error loading admin panel.");
-    } finally {
-      setLoading(false);
+      const result=await request(scope);
+      if (valid()) setData(result as View<S>);
+    } catch (e) {
+      if (!valid()) return;
+      if (e instanceof Error && e.message==="Session expired") router.replace("/admin/login");
+      else setError("Could not load admin data. Please retry.");
     }
-  }, [router]);
-
-  useEffect(() => {
-    let active = true;
-    const isFresh =
-      adminCache && Date.now() - adminCache.ts < ADMIN_CACHE_TTL_MS;
-    if (isFresh && adminCache) {
-      return () => {
-        active = false;
-      };
-    }
-
-    fetch("/api/admin/overview", { cache: "no-store", signal: AbortSignal.timeout(20000) })
-      .then(async (res) => {
-        if (!active) return;
-        if (res.status === 401 || res.status === 403) {
-          adminCache = null;
-          router.replace("/admin/login");
-          return;
-        }
-        if (!res.ok) {
-          const body = (await res.json()) as { error?: string };
-          setError(body.error || "Failed to load admin data.");
-          return;
-        }
-        const payload = (await res.json()) as AdminStatePayload;
-        adminCache = { data: payload, ts: Date.now() };
-        setData(payload);
-      })
-      .catch(() => {
-        if (active) setError("Network error loading admin panel.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [router]);
-
-  return { data, loading, error, refresh };
+  },[router,scope]);
+  const refresh=useCallback(async()=>{
+    clearAdminClientCache();
+    setError("");
+    await load(()=>true);
+  },[load]);
+  useEffect(()=>{
+    if (data) return;
+    let active=true;
+    queueMicrotask(()=>{ if (active) void load(()=>active); });
+    return ()=>{active=false;};
+  },[data,load]);
+  return {data,loading:!data && !error,error,refresh};
 }

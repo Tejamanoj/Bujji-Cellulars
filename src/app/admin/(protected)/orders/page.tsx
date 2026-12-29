@@ -60,7 +60,7 @@ function paymentBadgeVariant(status: PaymentStatus): "success" | "blue" | "neutr
 }
 
 export default function AdminOrdersPage() {
-  const { data, loading, refresh, error: loadError } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState("orders");
   const [filter, setFilter] = useState<"ALL" | PaymentStatus>("ALL");
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);

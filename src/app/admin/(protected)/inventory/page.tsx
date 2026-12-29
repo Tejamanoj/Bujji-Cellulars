@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminInventoryPage() {
-  const { data, loading, refresh, error: loadError } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useAdminState("inventory");
   const [deltas, setDeltas] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState("");

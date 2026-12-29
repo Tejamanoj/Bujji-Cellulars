@@ -42,6 +42,7 @@ export function addSpec(out:Record<string,string>, label:string, raw:string, cat
   const key = specKey(clean,category) || (allowExtra && /^[\p{L}][\p{L}\p{N} ./()+,&%°_-]*$/u.test(clean) ? clean : "");
   let value = raw.replace(/\s+/g," ").trim();
   if (!key || key in out || !value || value.length > 240 || /^(?:[-—–]+|null|undefined|n\/?a|unknown)$/i.test(value)) return;
+  if (/^(?:not available(?: in this combination)?|tooltip(?: close)?|close|durability|select (?:a )?(?:storage|colour|color)|available on samsung\.com)$/i.test(value)) return;
   if (normal(clean) === normal(value) || /[<>]/.test(value)) return;
   if (/^\d+(?:\.\d+)?$/.test(value)) {
     const unit = clean.match(/\((GB|mAh|g|Hz|W)(?:,\s*Typical)?\)$/i)?.[1];

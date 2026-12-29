@@ -142,21 +142,21 @@ body {
 }
 
 .bc-splash-overlay {
-  animation: bcSplashOverlay 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: bcSplashOverlay 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .bc-splash-logo {
-  animation: bcSplashLogo 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: bcSplashLogo 300ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
 
 .bc-splash-glow {
-  animation: bcSplashGlow 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: bcSplashGlow 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
 
 .bc-splash-text {
-  animation: bcSplashText 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: bcSplashText 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 
@@ -174,7 +174,7 @@ body {
 }
 
 @media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
-  .bc-splash-overlay { animation-duration: 600ms; }
-  .bc-splash-logo, .bc-splash-text { animation-duration: 460ms; }
+  .bc-splash-overlay { animation-duration: 360ms; }
+  .bc-splash-logo, .bc-splash-text { animation-duration: 280ms; }
   .bc-splash-glow { display: none; }
 }

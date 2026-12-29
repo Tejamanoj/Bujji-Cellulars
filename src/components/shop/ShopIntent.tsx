@@ -24,7 +24,8 @@ export function ShopIntent() {
       if (Array.from(params.keys()).some(key => key !== "category")) return;
       const category = params.get("category");
       const query = new URLSearchParams({ view: "cards" });
-      if (category && category !== "all") query.set("category", category);
+      if (!category || category === "all") return;
+      query.set("category", category);
       query.set("sort", "featured");
       query.set("page", "1");
       query.set("limit", "12");

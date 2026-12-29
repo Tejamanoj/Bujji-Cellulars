@@ -37,7 +37,9 @@ const pages = new Map([
   }}]})+" ".repeat(505000)+"<table><tr><th>Storage (GB)</th><td>128</td></tr></table><dl><dt>Battery Capacity</dt><dd>5000 mAh</dd></dl>"],
 ]);
 const originalFetch=globalThis.fetch;
-globalThis.fetch=async url=>pages.has(url)?new Response(pages.get(url)):new Response("",{status:404});
+globalThis.fetch=async url=>url==="https://example.invalid/go"
+  ? new Response(null,{status:301,headers:{location:"/phone-2"}})
+  : pages.has(url)?new Response(pages.get(url)):new Response("",{status:404});
 async function load(url){
   const response=await POST(new Request("https://example.invalid/api",{method:"POST",body:JSON.stringify({url})}));
   const body=await response.json();
@@ -45,10 +47,39 @@ async function load(url){
   return body.imported;
 }
 try {
+  const samsung="https://www.samsung.com/in/smartphones/galaxy-z-flip8/";
+  const junk="<p>Storage: Not available in this combination</p><p>Display: Durability</p><p>Colour: tooltip Close</p>";
+  assert.deepEqual(extractSpecs(junk,"smartphones"),{});
+  pages.set(samsung+"buy/","<title>Buy Galaxy Z Flip8</title>"+junk+"<li>256 GB｜12 GB</li><li>512 GB｜12 GB</li>");
+  pages.set(samsung,"<p>Galaxy Z Flip8 is powered by Exynos 2600 for Galaxy</p><p>A typical battery capacity of 4300 mAh</p>");
+  const flip=await load(samsung+"buy/");
+  assert.equal(flip.specifications.RAM,"12 GB");
+  assert.equal(flip.specifications.Battery,"4300 mAh");
+  assert.equal(flip.specifications.Processor,"Exynos 2600");
+  assert.equal(flip.specifications.Colour,undefined);
+  assert.equal(flip.specifications.Storage,undefined);
+  assert.deepEqual(flip.options.Storage,["256GB","512GB"]);
+  assert.equal(flip.options.Colour.length,4);
+  assert.equal(flip.suggestedPrice,undefined);
+  assert.match(flip.specifications.Display,/AMOLED/);
+  console.log("PASS: Galaxy Z Flip8 India buy page, variant choices and placeholder removal");
   const shop="https://www.apple.com/in/shop/buy-iphone/iphone-16";
   const specs16="https://www.apple.com/in/iphone-16/specs/";
   pages.set(shop,"<title>Buy iPhone 16</title><aside>Video playback Up to 44 hours 48MP Dual Fusion camera system</aside>");
   pages.set(specs16,"<main>Capacity 128GB Size and Weight Weight: 170 g A18 chip Video playback Up to 22 hours</main>");
+  const duo="https://www.apple.com/in/shop/buy-iphone/iphone-duo";
+  const fallback=await load(duo);
+  assert.equal(fallback.name,"iPhone Duo");
+  assert.equal(fallback.referenceUsed,true);
+  assert.equal(fallback.suggestedPrice,undefined);
+  assert.equal(fallback.options.Storage.length,4);
+  assert.match(fallback.specifications.Display,/7.6.*5.4/);
+  const link="https://example.invalid/phone-2";
+  pages.set(link,'<title>Phone</title><a href="https://other.invalid/specs/">Ignore</a><a href="/phone-2/specs/">Specs</a>');
+  pages.set(link+"/specs/","<table><tr><th>RAM</th><td>8 GB</td></tr></table>");
+  assert.equal((await load(link)).specifications.RAM,"8 GB");
+  assert.equal((await load("https://example.invalid/go")).name,"Phone");
+  console.log("PASS: Duo reference fallback, same-origin redirect and linked technical details");
   const phone=await load(shop);
   assert.equal(phone.specsUrl,specs16);
   assert.equal(phone.name,"iPhone 16");

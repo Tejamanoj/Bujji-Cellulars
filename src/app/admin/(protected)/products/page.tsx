@@ -19,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AdminLoadError } from "@/components/admin/AdminLoadError";
-import { useAdminState } from "@/components/admin/useAdminState";
+import { useProductList } from "@/components/admin/useProductList";
 import {
   CATEGORY_DYNAMIC_FIELDS,
   type CatalogSuggestion,
@@ -29,9 +29,10 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 
 export default function AdminProductsPage() {
-  const { data, loading, refresh, error: loadError } = useAdminState();
+  const { data, loading, refresh, error: loadError } = useProductList();
 
   // Simplified Smart Add State
+  const [editing, setEditing] = useState<{id:string;name:string;isActive:boolean} | null>(null);
   const [categorySlug, setCategorySlug] = useState("smartphones");
   const [finderQuery, setFinderQuery] = useState("");
   const [suggestions, setSuggestions] = useState<CatalogSuggestion[]>([]);
@@ -123,6 +124,7 @@ export default function AdminProductsPage() {
   }, [categorySlug, finderQuery]);
 
   const applySuggestion = (s: CatalogSuggestion) => {
+    if (editing) {setSpecs(prev=>({...prev,...s.specifications}));return;}
     setName(s.name);
     setBrand(s.brand);
     setModel(s.model);
@@ -140,7 +142,7 @@ export default function AdminProductsPage() {
 
   const handleImportUrl = async () => {
     if (!importUrl.trim() || importing || saving) return;
-    if ((name || brand || description || sellingPrice || purchasePrice || extraImages.length || Object.keys(specs).length)
+    if (!editing && (name || brand || description || sellingPrice || purchasePrice || extraImages.length || Object.keys(specs).length)
       && !window.confirm("Replace the current product form with the imported details? Unsaved edits will be cleared on success.")) return;
     setImporting(true);
     setError("");
@@ -174,6 +176,16 @@ export default function AdminProductsPage() {
       const item = body.imported;
       const values = item.specifications ?? {};
       const count = Object.keys(values).length;
+      if (editing) {
+        if (!count) { setError("No specifications found. Your existing product is unchanged."); return; }
+        if (!window.confirm("Merge specifications from " + item.name + " into " + editing.name + "? Matching fields will be replaced. Price, stock and photos stay unchanged.")) return;
+        setSpecs(prev=>({...prev,...values}));
+        setOptions(item.options || {});
+        setSelectedSource((item.referenceUsed ? "Includes saved manufacturer specifications · " : "") + (item.specsUrl || item.sourceUrl || ""));
+        if (item.model && (!model || model === "STANDARD")) setModel(item.model);
+        setMessage("Specifications merged. Review before saving changes.");
+        return;
+      }
       setName(item.name || "");
       setBrand(item.brand || "");
       setModel(item.model || "");
@@ -190,7 +202,7 @@ export default function AdminProductsPage() {
       setSpecs(values);
       setSpecText("");
       setSelectedSource(item.specsUrl
-        ? `${item.referenceUsed ? "Includes saved Apple reference specifications" : "Apple specifications"} · ${item.specsUrl}`
+        ? `${item.referenceUsed ? "Includes saved manufacturer specifications" : "Manufacturer specifications"} · ${item.specsUrl}`
         : `Imported from ${item.sourceUrl}`);
       setShowAdvanced(true);
       setMessage(count
@@ -224,11 +236,20 @@ export default function AdminProductsPage() {
     }
   };
 
-  const handleDuplicateProduct = (p: NonNullable<typeof data>["products"][number]) => {
+  const loadProduct = (p: NonNullable<typeof data>["products"][number], edit:boolean) => {
+    if (saving || importing || uploadingImage) return;
+    if ((name || editing || brand || description) && !window.confirm("Replace unsaved form changes?")) return;
+    setEditing(edit ? {id:p.id, name:p.name, isActive:p.isActive} : null);
+    setShowAdvanced(true);
+    setSelectedSource("");
+    setImportUrl("");
+    setFinderQuery("");
+    setError("");
+    setPurchasePrice("");
     setCategorySlug(p.categorySlug);
-    setName(`${p.name} (Copy)`);
+    setName(edit ? p.name : `${p.name} (Copy)`);
     setBrand(p.brand);
-    setModel(`${p.model}-COPY`);
+    setModel(edit ? p.model : `${p.model}-COPY`);
     setSellingPrice(String(p.sellingPrice));
     setOriginalPrice(p.originalPrice ? String(p.originalPrice) : "");
     setStockQuantity(String(p.stockQuantity));
@@ -238,11 +259,9 @@ export default function AdminProductsPage() {
     setSpecText("");
     setSpecs({ ...p.specifications });
     const urls = p.images.map((i) => i.url);
-    if (urls.length > 0) {
-      setImageUrl(urls[0]);
-      setExtraImages(urls);
-    }
-    setMessage(`Copied "${p.name}". Edit price or model and tap Save & Publish.`);
+    setImageUrl(urls[0] || "/images/hero-smartphone.jpg");
+    setExtraImages(urls);
+    setMessage(edit ? "Editing " + p.name + ". Change stock separately in Inventory." : "Copied " + p.name);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -265,7 +284,7 @@ export default function AdminProductsPage() {
   };
 
   const duplicateMatch = useMemo(() => {
-    if (!data || (!name.trim() && !model.trim())) return null;
+    if (editing || !data || (!name.trim() && !model.trim())) return null;
     return (
       data.products.find(
         (p) =>
@@ -274,7 +293,29 @@ export default function AdminProductsPage() {
           (name.trim() && p.name.toLowerCase() === name.trim().toLowerCase())
       ) || null
     );
-  }, [data, name, model]);
+  }, [data, name, model, editing]);
+
+  const resetForm = () => {
+    setEditing(null);
+    setShowAdvanced(false);
+    setName("");
+    setModel("");
+    setBrand("");
+    setSellingPrice("");
+    setPurchasePrice("");
+    setOriginalPrice("");
+    setDescription("");
+    setExtraImages([]);
+    setOptions({});
+    setSpecs({});
+    setSelectedSource("");
+    setSpecText("");
+    setImageUrl("/images/hero-smartphone.jpg");
+    setWarrantyInfo("");
+    setStockQuantity("");
+    setImportUrl("");
+    setFinderQuery("");
+  };
 
   const submitProduct = async (publishNow: boolean) => {
     if (saving || importing) return;
@@ -287,8 +328,8 @@ export default function AdminProductsPage() {
     setMessage("");
     setSaving(true);
     try {
-      const res = await fetch("/api/admin/products", {
-        method: "POST",
+      const res = await fetch(editing ? "/api/admin/products/" + encodeURIComponent(editing.id) : "/api/admin/products", {
+        method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
@@ -315,23 +356,8 @@ export default function AdminProductsPage() {
         setError(body.error || "Could not save product.");
       } else {
         setMessage(publishNow ? "Product published to live shop!" : "Saved as draft (hidden from customers).");
-        setName("");
-        setModel("");
-        setBrand("");
-        setSellingPrice("");
-        setPurchasePrice("");
-        setOriginalPrice("");
-        setDescription("");
-        setExtraImages([]);
-        setOptions({});
-        setSpecs({});
-        setSelectedSource("");
-        setSpecText("");
-        setImageUrl("/images/hero-smartphone.jpg");
-        setWarrantyInfo("");
-        setStockQuantity("");
-        setImportUrl("");
-        setFinderQuery("");
+        if (editing) setMessage(publishNow ? "Product updated." : "Product saved as draft.");
+        resetForm();
         await refresh();
       }
     } catch {
@@ -455,7 +481,7 @@ export default function AdminProductsPage() {
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-[#2563EB]" />
             <h2 className="text-lg font-bold text-[#111827]">
-              Add Product Quickly
+              {editing ? "Edit " + editing.name : "Add Product Quickly"}
             </h2>
           </div>
           <button
@@ -468,6 +494,8 @@ export default function AdminProductsPage() {
           </button>
         </div>
 
+        {editing && <Button type="button" variant="outline" disabled={saving || importing || uploadingImage}
+          onClick={() => {resetForm();setMessage("");setError("");}}>Cancel edit</Button>}
         {/* Optional Import from URL */}
         {showUrlImport && (
           <div className="rounded-2xl border border-[#2563EB]/25 bg-[#EFF6FF]/60 p-4 space-y-2">
@@ -633,6 +661,8 @@ export default function AdminProductsPage() {
               required
               type="number"
               min={0}
+              disabled={!!editing}
+              title={editing ? "Use Inventory to change stock" : "Stock quantity"}
               value={stockQuantity}
               onChange={(e) => setStockQuantity(e.target.value)}
               placeholder="Stock Qty *"
@@ -739,7 +769,7 @@ export default function AdminProductsPage() {
                   min={0}
                   value={purchasePrice}
                   onChange={(e) => setPurchasePrice(e.target.value)}
-                  placeholder="Buying Price ₹ (Private — hidden from customers)"
+                  placeholder={editing ? "New buying price (leave blank to keep)" : "Buying Price ₹ (private)"}
                   className="h-10 rounded-xl border border-[#E5E7EB] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
                 />
                 <textarea
@@ -824,14 +854,16 @@ export default function AdminProductsPage() {
               type="button"
               size="lg"
               variant="outline"
-              disabled={saving || importing}
-              onClick={() => void submitProduct(false)}
+              disabled={saving || importing || uploadingImage}
+              onClick={() => {
+                if (!editing?.isActive || window.confirm("Save changes and hide this product from customers?")) void submitProduct(false);
+              }}
             >
-              Save Draft
+              {editing?.isActive ? "Save & hide" : "Save Draft"}
             </Button>
-            <Button type="submit" size="lg" disabled={saving || importing}>
+            <Button type="submit" size="lg" disabled={saving || importing || uploadingImage}>
               <Plus className="h-4 w-4" />
-              {saving ? "Saving..." : "Save & Publish"}
+              {saving ? "Saving..." : editing?.isActive ? "Save changes" : "Save & Publish"}
             </Button>
           </div>
         </form>
@@ -886,11 +918,11 @@ export default function AdminProductsPage() {
               key={p.id}
               className="rounded-2xl border border-[#E5E7EB] bg-white p-4 space-y-3"
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={p.images[0]?.url || "/images/hero-smartphone.jpg"}
+                    loading="lazy" decoding="async" src={p.images[0]?.url || "/images/hero-smartphone.jpg"}
                     alt={p.name}
                     className="h-12 w-12 shrink-0 rounded-xl border border-[#E5E7EB] bg-[#F4F6FA] object-contain p-1"
                   />
@@ -920,7 +952,12 @@ export default function AdminProductsPage() {
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => handleDuplicateProduct(p)}
+                    disabled={saving || importing || uploadingImage}
+                    onClick={() => loadProduct(p,true)}
+                    className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700"
+                  >Edit</button>
+                  <button type="button"
+                    onClick={() => loadProduct(p,false)}
                     title="Duplicate product"
                     aria-label={`Duplicate ${p.name}`}
                     className="rounded-lg p-2 text-[#64748B] hover:bg-[#EFF6FF] hover:text-[#2563EB] cursor-pointer"

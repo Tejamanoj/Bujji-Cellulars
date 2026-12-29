@@ -3,6 +3,10 @@ import {parse} from "next/dist/compiled/node-html-parser";
 // Only known Apple India model paths. Never follow arbitrary links found in product HTML.
 export function iphoneSpecsUrl(url: URL) {
   if (url.origin !== "https://www.apple.com") return;
+  if (/^\/in\/(?:shop\/buy-iphone\/)?iphone-(duo|air)(?:\/specs)?\/?$/i.test(url.pathname)) {
+    const model = url.pathname.toLowerCase().includes("iphone-duo") ? "duo" : "air";
+    return new URL("/in/iphone-"+model+"/specs/",url.origin);
+  }
   const match=url.pathname.match(/^\/in\/(iphone-[0-9]{1,2}[a-z]?(?:-pro|-plus|-pro-max)?)(?:\/specs)?\/?$/i);
   const shop=url.pathname.match(/^\/in\/shop\/buy-iphone\/(iphone-\d{1,2}[a-z]?(?:-pro|-plus|-pro-max)?)\/?$/i);
   const model=(match ?? shop)?.[1]?.toLowerCase();
@@ -27,7 +31,17 @@ const base17:Record<string,string>={
 };
 
 export function iphoneDetails(url:URL,html:string) {
-  const reference=url.pathname==="/in/iphone-16/specs/"
+  const duo=url.pathname==="/in/iphone-duo/specs/";
+  // https://www.apple.com/in/iphone-duo/specs/ lists separate playback times for each screen.
+  const screens:Record<string,string>={
+    Display:"7.6″ inner OLED + 5.4″ outer OLED", Resolution:"1878 × 2670 inner / 1398 × 2034 outer",
+    Battery:"Video playback up to 44 hours outer / 31 hours inner",
+    Camera:"48 MP main + 48 MP ultra wide",
+  };
+  const reference=duo
+    ? {facts:{...screens, Processor:"A20 Pro", OS:"iOS", "Refresh Rate":"Up to 120 Hz", Weight:"254 g","IP Rating":"IP68"},
+      storage:["256GB","512GB","1TB","2TB"],colours:["Night Sky","Star White"]}
+    : url.pathname==="/in/iphone-16/specs/"
     ? {facts:base16, storage:["128GB"], colours:["Black","White","Pink","Teal","Ultramarine"]}
     : url.pathname==="/in/iphone-17/specs/"
     ? {facts:base17, storage:["256GB","512GB"], colours:["Black","White","Mist Blue","Sage","Lavender"]}
@@ -56,7 +70,9 @@ export function iphoneDetails(url:URL,html:string) {
     const finish=text.match(/\bFinish\s+(.{1,145}?)\s+(?:Aluminium|Aluminum|Titanium|Ceramic Shield|Glass back|Capacity|Stainless steel)/i)?.[1];
     if (finish?.includes(",") && !/[^A-Za-z, -]/.test(finish)) colours=finish.split(",").map(v=>v.trim()).filter(Boolean);
   }
-  const referenceUsed=!!reference && (!storage.length || !colours.length || Object.keys(reference.facts).some(k=>!values[k]));
+  // The single-display patterns above cannot describe both screens.
+  if (duo) Object.assign(values,screens);
+  const referenceUsed=duo || !!reference && (!storage.length || !colours.length || Object.keys(reference.facts).some(k=>!values[k]));
   return {
     values: reference ? {...reference.facts,...values} : values,
     storage: storage.length ? storage : reference?.storage ?? [],

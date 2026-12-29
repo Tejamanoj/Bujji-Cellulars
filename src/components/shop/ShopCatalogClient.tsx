@@ -9,7 +9,9 @@ import { ProductCard } from "@/components/products/ProductCard";
 import { readCatalog } from "./ShopIntent";
 import { Button } from "@/components/ui/Button";
 
-export function ShopCatalogClient() {
+export function ShopCatalogClient({ initial }: { initial: {
+  items: ProductSummary[]; categories: CategoryRecord[]; brands: string[]; total: number;
+} }) {
   const searchParams = useSearchParams();
   const router = useRouter();
 
@@ -22,13 +24,17 @@ export function ShopCatalogClient() {
   const [sort, setSort] = useState(searchParams.get("sort") || "featured");
   const [page, setPage] = useState(1);
 
-  const [products, setProducts] = useState<ProductSummary[]>([]);
-  const [categories, setCategories] = useState<CategoryRecord[]>([]);
-  const [brands, setBrands] = useState<string[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
+  const useFirstPage = page === 1 && !search && brand === "all" && !minPrice && !maxPrice &&
+    !inStockOnly && sort === "featured" && (category === "all" || initial.total === initial.items.length);
+  const first = category === "all" ? initial.items : initial.items.filter(p => p.categorySlug === category);
+  const firstTotal = category === "all" ? initial.total : first.length;
+  const [products, setProducts] = useState<ProductSummary[]>(first);
+  const [categories, setCategories] = useState<CategoryRecord[]>(initial.categories);
+  const [brands, setBrands] = useState<string[]>(initial.brands);
+  const [total, setTotal] = useState(firstTotal);
+  const [totalPages, setTotalPages] = useState(Math.max(1,Math.ceil(firstTotal/12)));
   const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!useFirstPage);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   // Sync URL query params if user clicked navbar category links
@@ -50,6 +56,17 @@ export function ShopCatalogClient() {
 
   const fetchCatalog = useCallback(async (signal: AbortSignal) => {
     setFailed(false);
+    if (useFirstPage) {
+      const rows = category === "all" ? initial.items : initial.items.filter(p => p.categorySlug === category);
+      const count = category === "all" ? initial.total : rows.length;
+      setProducts(rows);
+      setCategories(initial.categories);
+      setBrands(initial.brands);
+      setTotal(count);
+      setTotalPages(Math.max(1,Math.ceil(count/12)));
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const qs = new URLSearchParams({ view: "cards" });
@@ -85,7 +102,7 @@ export function ShopCatalogClient() {
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [search, category, brand, minPrice, maxPrice, inStockOnly, sort, page]);
+  }, [initial, useFirstPage, search, category, brand, minPrice, maxPrice, inStockOnly, sort, page]);
 
   useEffect(() => {
     const controller = new AbortController();

@@ -55,7 +55,7 @@ export function ProductCard({ product }: ProductCardProps) {
   return (
     <HoverLiftCard className="group flex flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white transition-shadow duration-200 hover:shadow-lg hover:shadow-[#111827]/5">
       <Link
-        href={`/products/${product.slug}`}
+        href={`/products/${product.slug}`} onPointerEnter={() => router.prefetch(`/products/${product.slug}`)} onTouchStart={() => router.prefetch(`/products/${product.slug}`)}
         className="relative aspect-square sm:aspect-[4/3] w-full overflow-hidden bg-[#F4F6FA] p-5"
       >
         <div className="absolute left-1.5 top-1.5 z-10 flex flex-wrap items-center gap-1.5">
@@ -94,7 +94,7 @@ export function ProductCard({ product }: ProductCardProps) {
             </span>)}
           </div>
 
-          <Link href={`/products/${product.slug}`}>
+          <Link href={`/products/${product.slug}`} onPointerEnter={() => router.prefetch(`/products/${product.slug}`)} onTouchStart={() => router.prefetch(`/products/${product.slug}`)}>
             <h3 className="mt-1.5 line-clamp-2 break-words text-sm sm:text-base font-semibold text-[#111827] transition-colors group-hover:text-[#2563EB]">
               {product.name}
             </h3>
@@ -145,7 +145,7 @@ export function ProductCard({ product }: ProductCardProps) {
               {atLimit ? "Limit reached" : "Add"}
             </button>
           ) : (
-            <Link href={`/products/${product.slug}`}
+            <Link href={`/products/${product.slug}`} onPointerEnter={() => router.prefetch(`/products/${product.slug}`)} onTouchStart={() => router.prefetch(`/products/${product.slug}`)}
               className="grid min-h-11 place-items-center rounded-lg bg-slate-100 px-2 text-center text-sm font-semibold text-slate-800 hover:bg-slate-200">
               {product.inStock && !sample ? "Choose options" : "View details"}
             </Link>
