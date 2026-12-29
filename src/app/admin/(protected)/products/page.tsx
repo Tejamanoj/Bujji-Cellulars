@@ -80,7 +80,7 @@ export default function AdminProductsPage() {
   const visibleFields = [...dynamicFields, ...Object.keys(specs)
     .filter(key => !dynamicFields.some(field => field.key === key))
     .map(key => ({key, label:key, placeholder:"Leave blank to omit"}))];
-  const missing = dynamicFields.filter(field => !specs[field.key]?.trim());
+
   const fillFromText = () => {
     const found = pastedSpecs(specText, categorySlug);
     const additions = Object.entries(found).filter(([key]) => !specs[key]?.trim());
@@ -195,7 +195,7 @@ export default function AdminProductsPage() {
       setShowAdvanced(true);
       setMessage(count
         ? `Imported ${count} specifications. Review the exact variant, price and stock before publishing.`
-        : "Basic details only. Paste the manufacturer's specification list below to fill the missing fields.");
+        : "No specifications found on this page. Try the technical specifications link.");
     } catch {
       setError("Network error during URL import.");
     } finally {
@@ -646,14 +646,12 @@ export default function AdminProductsPage() {
               Specifications ({categorySlug.replace(/-/g, " ")})
             </p>
             <p role="status" className="text-sm text-slate-600">
-              {Object.values(specs).filter(v => v.trim()).length} filled · {missing.length
-                ? "Check " + missing.map(field => field.label).join(", ")
-                : "All standard fields filled"}. Clear a value to omit it.
+              {Object.values(specs).filter(v => v.trim()).length} specifications filled. Unlisted details are optional.
             </p>
-            {Object.values(options).some(values => values.length > 0) && (
+            {Object.values(options).some(values => values.length > 1) && (
               <div className="space-y-3 rounded-xl border border-blue-100 bg-white p-3">
                 <p className="text-sm font-semibold">Choose the exact variant you stock. Check its selling price separately.</p>
-                {Object.entries(options).filter(([,values]) => values.length).map(([key,values]) => (
+                {Object.entries(options).filter(([,values]) => values.length > 1).map(([key,values]) => (
                   <div key={key} className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold">{key}</span>
                     {values.map(value => (
@@ -667,8 +665,8 @@ export default function AdminProductsPage() {
                 ))}
               </div>
             )}
-            <details open={!!selectedSource && missing.length > 0} className="rounded-xl border border-blue-100 bg-white p-3">
-              <summary className="cursor-pointer text-sm font-semibold text-blue-700">Paste specifications from the product page</summary>
+            <details key={selectedSource} className="rounded-xl border border-blue-100 bg-white p-3">
+              <summary className="cursor-pointer text-sm font-semibold text-blue-700">Optional manual import</summary>
               <p className="mt-2 text-xs text-slate-600">Copy the specifications table for one variant. Existing values stay unchanged.</p>
               <textarea aria-label="Paste specifications" rows={5} maxLength={30000}
                 className="my-2 w-full rounded-lg border border-slate-200 p-3 text-sm"

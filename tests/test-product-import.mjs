@@ -45,6 +45,27 @@ async function load(url){
   return body.imported;
 }
 try {
+  const shop="https://www.apple.com/in/shop/buy-iphone/iphone-16";
+  const specs16="https://www.apple.com/in/iphone-16/specs/";
+  pages.set(shop,"<title>Buy iPhone 16</title><aside>Video playback Up to 44 hours 48MP Dual Fusion camera system</aside>");
+  pages.set(specs16,"<main>Capacity 128GB Size and Weight Weight: 170 g A18 chip Video playback Up to 22 hours</main>");
+  const phone=await load(shop);
+  assert.equal(phone.specsUrl,specs16);
+  assert.equal(phone.name,"iPhone 16");
+  assert.equal(phone.specifications.Processor,"A18");
+  assert.equal(phone.specifications.Storage,"128GB");
+  assert.match(phone.specifications.Battery,/22 hours/);
+  assert.match(phone.specifications.Camera,/12 MP/);
+  assert.equal(phone.specifications.Colour,undefined);
+  assert.equal(phone.options.Colour.length,5);
+  assert.equal(phone.specifications.RAM,undefined);
+  pages.set(specs16,"<main>Capacity 128GB 256GB Size and Weight</main>");
+  assert.equal((await load(shop)).specifications.Storage,undefined);
+  pages.delete(specs16);
+  assert.equal((await load(shop)).specifications.Weight,"170 g");
+  pages.set(shop+"-plus","<title>iPhone 16 Plus</title>");
+  assert.equal((await load(shop+"-plus")).specifications.Weight,undefined);
+  console.log("PASS: iPhone 16 shop URL, comparison exclusion, capacity selection and model isolation");
   const item=await load(apple);
   assert.equal(item.suggestedPrice,85000);
   assert.deepEqual(item.options.Storage,["256GB","512GB"]);

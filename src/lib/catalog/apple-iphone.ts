@@ -3,11 +3,20 @@ import {parse} from "next/dist/compiled/node-html-parser";
 // Only known Apple India model paths. Never follow arbitrary links found in product HTML.
 export function iphoneSpecsUrl(url: URL) {
   if (url.origin !== "https://www.apple.com") return;
-  const match=url.pathname.match(/^\/in\/(iphone-[0-9]{1,2}[a-z]?(?:-pro|-plus|-pro-max)?)\/(?:specs\/?)?$/i);
-  if (match) return new URL("/in/"+match[1]+"/specs/",url.origin);
+  const match=url.pathname.match(/^\/in\/(iphone-[0-9]{1,2}[a-z]?(?:-pro|-plus|-pro-max)?)(?:\/specs)?\/?$/i);
+  const shop=url.pathname.match(/^\/in\/shop\/buy-iphone\/(iphone-\d{1,2}[a-z]?(?:-pro|-plus|-pro-max)?)\/?$/i);
+  const model=(match ?? shop)?.[1]?.toLowerCase();
+  if (model) return new URL("/in/"+model+"/specs/",url.origin);
 }
 
 // Fixed hardware facts only. No store prices, inventory or inferred RAM.
+// https://www.apple.com/in/iphone-16/specs/ (base model only)
+const base16:Record<string,string>={
+  Processor:"A18", Display:"6.1″ Super Retina XDR OLED", Resolution:"2556 × 1179",
+  Camera:"48 MP main + 12 MP ultra wide", "Front Camera":"12 MP TrueDepth",
+  Battery:"Video playback up to 22 hours", OS:"iOS", "IP Rating":"IP68",
+  Weight:"170 g", USB:"USB-C", "Wireless Charging":"MagSafe up to 25 W",
+};
 // https://www.apple.com/in/iphone-17/specs/ (Apple India, base iPhone 17 only)
 const base17:Record<string,string>={
   Processor:"A19", Display:"6.3″ Super Retina XDR OLED", Resolution:"2622 × 1206",
@@ -18,7 +27,11 @@ const base17:Record<string,string>={
 };
 
 export function iphoneDetails(url:URL,html:string) {
-  const base=url.pathname==="/in/iphone-17/specs/";
+  const reference=url.pathname==="/in/iphone-16/specs/"
+    ? {facts:base16, storage:["128GB"], colours:["Black","White","Pink","Teal","Ultramarine"]}
+    : url.pathname==="/in/iphone-17/specs/"
+    ? {facts:base17, storage:["256GB","512GB"], colours:["Black","White","Mist Blue","Sage","Lavender"]}
+    : undefined;
   const values:Record<string,string>={};
   let storage:string[]=[], colours:string[]=[];
   if (html) {
@@ -43,11 +56,11 @@ export function iphoneDetails(url:URL,html:string) {
     const finish=text.match(/\bFinish\s+(.{1,145}?)\s+(?:Aluminium|Aluminum|Titanium|Ceramic Shield|Glass back|Capacity|Stainless steel)/i)?.[1];
     if (finish?.includes(",") && !/[^A-Za-z, -]/.test(finish)) colours=finish.split(",").map(v=>v.trim()).filter(Boolean);
   }
-  const referenceUsed=base && (!storage.length || !colours.length || Object.keys(base17).some(k=>!values[k]));
+  const referenceUsed=!!reference && (!storage.length || !colours.length || Object.keys(reference.facts).some(k=>!values[k]));
   return {
-    values: base ? {...base17,...values} : values,
-    storage: storage.length || !base ? storage : ["256GB","512GB"],
-    colours: colours.length || !base ? colours : ["Black","White","Mist Blue","Sage","Lavender"],
+    values: reference ? {...reference.facts,...values} : values,
+    storage: storage.length ? storage : reference?.storage ?? [],
+    colours: colours.length ? colours : reference?.colours ?? [],
     referenceUsed,
   };
 }

@@ -195,7 +195,10 @@ export async function POST(req: Request) {
     const specifications = apple
       ? apple.values
       : extractSpecs(html, category, jsonLd?.raw, ogDesc || ogTitle);
-    const appleName = appleUrl?.pathname === "/in/iphone-17/specs/" ? "iPhone 17" : undefined;
+    const baseModel = appleUrl?.pathname.match(/^\/in\/iphone-(16|17)\/specs\/$/)?.[1];
+    const appleName = baseModel ? "iPhone " + baseModel : undefined;
+    if (apple?.storage.length === 1) specifications.Storage = apple.storage[0];
+    if (apple?.colours.length === 1) specifications.Colour = apple.colours[0];
     return NextResponse.json({
       imported: {
         specifications,
